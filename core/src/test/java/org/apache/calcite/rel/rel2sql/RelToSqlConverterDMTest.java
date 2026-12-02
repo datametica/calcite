@@ -2508,18 +2508,16 @@ class RelToSqlConverterDMTest {
     String query = "select \"product_id\" from \"product\"\n"
         + "order by \"net_weight\" asc limit 100 offset 10";
     final String expected = "SELECT \"product_id\"\n"
-            + "FROM (SELECT \"product_id\", \"net_weight\"\n"
-            + "FROM \"foodmart\".\"product\"\n"
-            + "ORDER BY \"net_weight\"\n"
-            + "OFFSET 10 ROWS\n"
-            + "FETCH NEXT 100 ROWS ONLY) AS \"t0\"";
+        + "FROM \"foodmart\".\"product\"\n"
+        + "ORDER BY \"net_weight\"\n"
+        + "OFFSET 10 ROWS\n"
+        + "FETCH NEXT 100 ROWS ONLY";
     // BigQuery uses LIMIT/OFFSET, and nulls sort low by default
     final String expectedBigQuery = "SELECT product_id\n"
-            + "FROM (SELECT product_id, net_weight\n"
             + "FROM foodmart.product\n"
             + "ORDER BY net_weight NULLS LAST\n"
             + "LIMIT 100\n"
-            + "OFFSET 10) AS t0";
+            + "OFFSET 10";
     sql(query).ok(expected)
         .withBigQuery().ok(expectedBigQuery);
   }
@@ -16349,10 +16347,8 @@ class RelToSqlConverterDMTest {
 
   @Test public void testNonBigQueryDoesNotFlattenProjectOverSort() {
     String query = "select \"full_name\" from \"employee\" order by \"hire_date\"";
-    final String expectedOracle = "SELECT \"full_name\"\n"
-        + "FROM (SELECT \"full_name\", \"hire_date\"\n"
-        + "FROM \"foodmart\".\"employee\"\n"
-        + "ORDER BY \"hire_date\") \"t0\"";
+    final String expectedOracle = "SELECT \"full_name\"\nFROM \"foodmart\".\"employee\"\n"
+        + "ORDER BY \"hire_date\"";
     sql(query)
         .withOracle()
         .ok(expectedOracle);
