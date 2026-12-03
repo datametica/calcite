@@ -3699,7 +3699,7 @@ public abstract class SqlLibraryOperators {
           ReturnTypes.DATE,
           null,
           OperandTypes.family(SqlTypeFamily.DATETIME,
-              SqlTypeFamily.STRING), SqlFunctionCategory.SYSTEM);
+          SqlTypeFamily.STRING), SqlFunctionCategory.SYSTEM);
 
   @LibraryOperator(libraries = {SNOWFLAKE})
   public static final SqlFunction SNOWFLAKE_DATE_TRUNC =
