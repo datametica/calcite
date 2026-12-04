@@ -2659,8 +2659,9 @@ public abstract class SqlImplementor {
         }
         // Columns that RelBuilder.sortLimit materialised only so the collation had an ordinal to
         // reference are not part of the SELECT list; not projecting them is not a reason to wrap.
-        return !areAllNamedInputFieldsProjected(((Project) rel).getProjects(), rel.getRowType(),
-            relInput.getRowType(), mergeSortProjectTrait(relInput));
+        return relInput.getTraitSet().getTrait(SubQueryAliasTraitDef.instance) != null
+            || !areAllNamedInputFieldsProjected(((Project) rel).getProjects(), rel.getRowType(),
+            relInput.getRowType(), mergeSortProjectTrait(relInput), ((Sort) relInput).getInput());
       }
 
       // If old and new clause are equal and belong to below set,
@@ -2928,13 +2929,14 @@ public abstract class SqlImplementor {
     private boolean areAllNamedInputFieldsProjected(List<RexNode> projects,
         RelDataType projectRelDataType,
         RelDataType inputRelDataType) {
-      return areAllNamedInputFieldsProjected(projects, projectRelDataType, inputRelDataType, null);
+      return areAllNamedInputFieldsProjected(projects, projectRelDataType, inputRelDataType, null, null);
     }
 
     private boolean areAllNamedInputFieldsProjected(List<RexNode> projects,
         RelDataType projectRelDataType,
         RelDataType inputRelDataType,
-        @Nullable MergeSortProjectTrait mergeSortProject) {
+        @Nullable MergeSortProjectTrait mergeSortProject,
+        @Nullable RelNode inputsInput) {
       Map<Integer, List<String>> fieldsProjected = fieldsProjected(projects, projectRelDataType);
       int inputFieldIndex = 0;
       for (RelDataTypeField inputField : inputRelDataType.getFieldList()) {
@@ -2945,11 +2947,22 @@ public abstract class SqlImplementor {
         if (!inputField.getName().startsWith(SqlUtil.GENERATED_EXPR_ALIAS_PREFIX)
             && !(fieldsProjected.containsKey(inputFieldIndex)
             && fieldsProjected.get(inputFieldIndex).contains(inputField.getName()))) {
+          if (isPureRef(inputsInput, inputFieldIndex, inputField.getName())) {
+            inputFieldIndex++;
+            continue;
+          }
           return false;
         }
         inputFieldIndex++;
       }
       return true;
+    }
+
+    private boolean isPureRef(
+        @Nullable RelNode node, int fieldIndex, String fieldName) {
+      return node != null && node instanceof Project
+          && ((Project) node).getProjects().get(fieldIndex).isA(SqlKind.INPUT_REF)
+          && node.getRowType().getFieldNames().get(fieldIndex).equals(fieldName);
     }
 
     /**
