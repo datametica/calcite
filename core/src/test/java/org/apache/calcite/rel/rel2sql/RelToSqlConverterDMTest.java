@@ -89,6 +89,7 @@ import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlSelect;
@@ -6895,6 +6896,79 @@ class RelToSqlConverterDMTest {
             + "WHERE 3 | 6";
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBQ));
     assertThat(toSql(root, DatabaseProduct.SPARK.getDialect()), isLinux(expectedSpark));
+  }
+
+  @Test public void testBitwiseOrUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.BITWISE_OR, DatabaseProduct.BIG_QUERY, "3", "6"),
+        is("(3 | 6)"));
+  }
+
+  @Test public void testBitwiseXorUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.BITWISE_XOR, DatabaseProduct.BIG_QUERY, "3", "6"),
+        is("(3 ^ 6)"));
+  }
+
+  @Test public void testInt2ShlUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.INT2SHL, DatabaseProduct.BIG_QUERY, "3", "1", "6"),
+        is("(3 & 6) << 1"));
+  }
+
+  @Test public void testInt2ShrUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.INT2SHR, DatabaseProduct.BIG_QUERY, "3", "1", "6"),
+        is("(3 & 6) >> 1"));
+  }
+
+  @Test public void testPostgresBitwiseAndUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.BITWISE_AND, DatabaseProduct.POSTGRESQL, "3", "6"),
+        is("3 & 6"));
+  }
+
+  @Test public void testBitwiseOrWithScalarSubqueryOperandsUnparsesWithoutListFrame()
+      throws Exception {
+    final SqlNode left = SqlParser.create("SELECT MAX(a) FROM t").parseQuery();
+    final SqlNode right = SqlParser.create("SELECT COUNT(*) FROM u").parseQuery();
+    final String sql = SqlLibraryOperators.BITWISE_OR.createCall(SqlParserPos.ZERO, left, right)
+        .toSqlString(DatabaseProduct.BIG_QUERY.getDialect()).getSql();
+    assertThat(sql, isLinux("((SELECT MAX(A)\nFROM T) | (SELECT COUNT(*)\nFROM U))"));
+  }
+
+  @Test public void testBitwiseOrInBigQuerySelectList() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder.scan("EMP")
+        .project(
+            builder.alias(
+                builder.call(SqlLibraryOperators.BITWISE_OR, builder.field("EMPNO"),
+                    builder.literal(4)), "R"))
+        .build();
+    final String expectedBQ = "SELECT (EMPNO | 4) AS R\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBQ));
+  }
+
+  private static String unparseWithoutFrame(SqlFunction operator, DatabaseProduct product,
+      String... numbers) {
+    final SqlNode[] operands = new SqlNode[numbers.length];
+    for (int i = 0; i < numbers.length; i++) {
+      operands[i] = SqlLiteral.createExactNumeric(numbers[i], SqlParserPos.ZERO);
+    }
+    return operator.createCall(SqlParserPos.ZERO, operands)
+        .toSqlString(product.getDialect()).getSql();
+  }
+
+  @Test public void testPostgresBitwiseAndInFilter() {
+    final RelBuilder builder = relBuilder().scan("EMP");
+    final RexNode condition =
+        builder.call(SqlLibraryOperators.BITWISE_AND, builder.literal(3), builder.literal(6));
+    final RelNode root = relBuilder().scan("EMP").filter(condition).build();
+    final String expectedPostgres = "SELECT *\n"
+        + "FROM \"scott\".\"EMP\"\n"
+        + "WHERE 3 & 6";
+    assertThat(toSql(root, DatabaseProduct.POSTGRESQL.getDialect()), isLinux(expectedPostgres));
   }
 
   @Test public void testCot() {

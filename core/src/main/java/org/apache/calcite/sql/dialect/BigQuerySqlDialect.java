@@ -2371,18 +2371,20 @@ public class BigQuerySqlDialect extends SqlDialect {
   private void unparseInt2shFunctions(SqlWriter writer, SqlCall call,
                                       String s, int leftPrec, int rightPrec) {
     SqlNode[] operands = new SqlNode[] {call.operand(0), call.operand(2)};
+    final SqlWriter.Frame frame = writer.startList(SqlWriter.FrameTypeEnum.SIMPLE);
     unparseBitwiseAnd(writer, operands, leftPrec, rightPrec);
     writer.sep(s);
     call.operand(1).unparse(writer, leftPrec, rightPrec);
+    writer.endList(frame);
   }
 
   private void unparseBitwiseFunctions(SqlWriter writer, SqlCall call,
                                        String s, int leftPrec, int rightPrec) {
-    writer.print("(");
+    final SqlWriter.Frame frame = writer.startList("(", ")");
     call.operand(0).unparse(writer, leftPrec, rightPrec);
     writer.sep(s);
     call.operand(1).unparse(writer, leftPrec, rightPrec);
-    writer.print(")");
+    writer.endList(frame);
   }
 
   private void unparseBitwiseAnd(SqlWriter writer, SqlNode[] operands,
