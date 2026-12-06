@@ -8006,6 +8006,21 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testSqlServerUsageCounterSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.CPU_BUSY), "cpuBusy"),
+            builder.alias(builder.call(SqlLibraryOperators.IO_BUSY), "ioBusy"),
+            builder.alias(builder.call(SqlLibraryOperators.TOTAL_READ), "totalRead"))
+        .build();
+    final String expectedSql = "SELECT @@CPU_BUSY AS [cpuBusy], @@IO_BUSY AS [ioBusy], "
+        + "@@TOTAL_READ AS [totalRead]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testBigQuerySha256Function() {
     final RelBuilder builder = relBuilder();
     final RexNode sha256Node =

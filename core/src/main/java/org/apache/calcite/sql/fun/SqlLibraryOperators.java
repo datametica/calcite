@@ -3691,6 +3691,39 @@ public abstract class SqlLibraryOperators {
           SqlFunctionCategory.SYSTEM)
           .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
 
+  /** SQL Server system variable: time the engine has spent working. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction CPU_BUSY =
+      SqlBasicFunction
+          .create(
+          "@@CPU_BUSY",
+          ReturnTypes.BIGINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: time the engine has spent on input and output. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction IO_BUSY =
+      SqlBasicFunction
+          .create(
+          "@@IO_BUSY",
+          ReturnTypes.BIGINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: number of disk reads. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction TOTAL_READ =
+      SqlBasicFunction
+          .create(
+          "@@TOTAL_READ",
+          ReturnTypes.BIGINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
   @LibraryOperator(libraries = {ORACLE})
   public static final SqlFunction TRUNC_ORACLE =
       new SqlFunction(
