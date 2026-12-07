@@ -8021,6 +8021,21 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testSqlServerSessionSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.SPID), "spid"),
+            builder.alias(builder.call(SqlLibraryOperators.PROCID), "procId"),
+            builder.alias(builder.call(SqlLibraryOperators.DATEFIRST), "dateFirst"))
+        .build();
+    final String expectedSql = "SELECT @@SPID AS [spid], @@PROCID AS [procId], "
+        + "@@DATEFIRST AS [dateFirst]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testBigQuerySha256Function() {
     final RelBuilder builder = relBuilder();
     final RexNode sha256Node =

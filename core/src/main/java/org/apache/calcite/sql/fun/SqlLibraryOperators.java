@@ -3724,6 +3724,39 @@ public abstract class SqlLibraryOperators {
           SqlFunctionCategory.SYSTEM)
           .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
 
+  /** SQL Server system variable: session ID of the current connection. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction SPID =
+      SqlBasicFunction
+          .create(
+          "@@SPID",
+          ReturnTypes.explicit(SqlTypeName.SMALLINT),
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: object ID of the running procedure. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction PROCID =
+      SqlBasicFunction
+          .create(
+          "@@PROCID",
+          ReturnTypes.INTEGER,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: first day of the week, 7 for Sunday. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction DATEFIRST =
+      SqlBasicFunction
+          .create(
+          "@@DATEFIRST",
+          ReturnTypes.TINYINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
   @LibraryOperator(libraries = {ORACLE})
   public static final SqlFunction TRUNC_ORACLE =
       new SqlFunction(
