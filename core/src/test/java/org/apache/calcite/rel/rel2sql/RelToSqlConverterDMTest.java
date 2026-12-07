@@ -8021,6 +8021,21 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testBigQueryScriptSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.BQ_ROW_COUNT), "rowCount"),
+            builder.alias(builder.call(SqlLibraryOperators.SESSION_ID), "sessionId"),
+            builder.alias(builder.call(SqlLibraryOperators.SCRIPT_JOB_ID), "jobId"))
+        .build();
+    final String expectedSql = "SELECT @@row_count AS rowCount, @@session_id AS sessionId, "
+        + "@@script.job_id AS jobId"
+        + "\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testSqlServerSessionSystemVariables() {
     final RelBuilder builder = relBuilder();
     final RelNode root = builder

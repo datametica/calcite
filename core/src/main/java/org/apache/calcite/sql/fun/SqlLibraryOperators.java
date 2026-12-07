@@ -3691,6 +3691,39 @@ public abstract class SqlLibraryOperators {
           SqlFunctionCategory.SYSTEM)
           .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
 
+  /** BigQuery system variable: rows changed by the last DML statement of the script. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction BQ_ROW_COUNT =
+      SqlBasicFunction
+          .create(
+          "@@row_count",
+          ReturnTypes.DECIMAL,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** BigQuery system variable: ID of the current session, NULL outside a session. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction SESSION_ID =
+      SqlBasicFunction
+          .create(
+          "@@session_id",
+          ReturnTypes.VARCHAR,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** BigQuery system variable: job ID of the running script. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction SCRIPT_JOB_ID =
+      SqlBasicFunction
+          .create(
+          "@@script.job_id",
+          ReturnTypes.VARCHAR,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
   /** SQL Server system variable: time the engine has spent working. */
   @LibraryOperator(libraries = {SQL_SERVER})
   public static final SqlFunction CPU_BUSY =
