@@ -389,6 +389,24 @@ public abstract class SqlLibraryOperators {
           OperandTypes.VARIADIC,
           SqlFunctionCategory.STRING);
 
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction JSON_STRIP_NULLS =
+      new SqlFunction("JSON_STRIP_NULLS",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.explicit(SqlTypeName.JSON),
+          null,
+          OperandTypes.family(SqlTypeFamily.ANY),
+          SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction FOR_JSON_PATH =
+      new SqlFunction("FOR_JSON_PATH",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.VARCHAR_NULLABLE,
+          null,
+          OperandTypes.family(SqlTypeFamily.ANY, SqlTypeFamily.BOOLEAN),
+          SqlFunctionCategory.STRING);
+
   @LibraryOperator(libraries = {MSSQL})
   public static final SqlFunction MSSQL_VALUE =
       new SqlFunction("MSSQL_VALUE",
