@@ -1065,21 +1065,27 @@ public class RelToSqlConverter extends SqlImplementor
         visitAggregate(e, e.getGroupSet().toList(), Clause.GROUP_BY);
     PivotRelTrait pivotRelTrait = e.getTraitSet().getTrait(PivotRelTraitDef.instance);
     if (pivotRelTrait != null && pivotRelTrait.isPivotRel()) {
-      List<SqlNode> selectList = builder.select.getSelectList();
-      List<SqlNode> aggregateInClauseFieldList = new ArrayList<>();
-
-      if (pivotRelTrait.hasSubquery()) {
-        List<String> aggNames = e.getAggCallList().stream()
-            .map(aggCall -> aggCall.name)
-            .collect(Collectors.toList());
-
-        List<SqlNode> updatedSelectList =
-            filterSelectList(selectList, aggNames, aggregateInClauseFieldList);
-        builder.setSelect(new SqlNodeList(updatedSelectList, POS));
-      }
-
       PivotRelToSqlUtil pivotUtil = new PivotRelToSqlUtil(POS);
-      SqlNode pivotSelect = pivotUtil.buildSqlPivotNode(e, builder, selectList, aggregateInClauseFieldList);
+      SqlNode pivotSelect;
+      if (PivotRelToSqlUtil.isMultiColumnPivot(e)) {
+        pivotSelect = pivotUtil.buildMultiColumnSqlPivotNode(e, builder);
+      } else {
+        List<SqlNode> selectList = builder.select.getSelectList();
+        List<SqlNode> aggregateInClauseFieldList = new ArrayList<>();
+
+        if (pivotRelTrait.hasSubquery()) {
+          List<String> aggNames = e.getAggCallList().stream()
+              .map(aggCall -> aggCall.name)
+              .collect(Collectors.toList());
+
+          List<SqlNode> updatedSelectList =
+              filterSelectList(selectList, aggNames, aggregateInClauseFieldList);
+          builder.setSelect(new SqlNodeList(updatedSelectList, POS));
+        }
+
+        pivotSelect =
+            pivotUtil.buildSqlPivotNode(e, builder, selectList, aggregateInClauseFieldList);
+      }
       Result pivotResult = result(pivotSelect, ImmutableList.of(Clause.SELECT), e, null);
       if (CTERelToSqlUtil.isCTEScopeOrDefinitionTrait(e.getTraitSet())) {
         pivotResult = updateCTEResult(e, pivotResult);

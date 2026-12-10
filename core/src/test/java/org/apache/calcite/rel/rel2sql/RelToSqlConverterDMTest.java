@@ -25,6 +25,7 @@ import org.apache.calcite.plan.CTEScopeTrait;
 import org.apache.calcite.plan.CommentTrait;
 import org.apache.calcite.plan.GroupByWithQualifyHavingRankRelTrait;
 import org.apache.calcite.plan.MergeSortProjectTrait;
+import org.apache.calcite.plan.PivotRelTrait;
 import org.apache.calcite.plan.QualifyRelTrait;
 import org.apache.calcite.plan.QualifyRelTraitDef;
 import org.apache.calcite.plan.RelOptRule;
@@ -95,6 +96,7 @@ import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlWith;
 import org.apache.calcite.sql.SqlWithItem;
 import org.apache.calcite.sql.SqlWriterConfig;
+import org.apache.calcite.sql.dialect.BigQuerySqlDialect;
 import org.apache.calcite.sql.dialect.CalciteSqlDialect;
 import org.apache.calcite.sql.dialect.HiveSqlDialect;
 import org.apache.calcite.sql.dialect.JethroDataSqlDialect;
@@ -1203,6 +1205,187 @@ class RelToSqlConverterDMTest {
     final SqlDialect dialect = DatabaseProduct.BIG_QUERY.getDialect();
     final String expectedSql = "SELECT *\nFROM UNNEST(ARRAY['abc', 'bcd', 'fdc'])\nAS EXPR$0";
     assertThat(toSql(root, dialect), isLinux(expectedSql));
+  }
+
+  /** A PIVOT over two FOR columns, built as Raven builds an Oracle
+   * {@code FOR (job, mgr) IN (('CLERK', 7902) AS clerk_7902, ...)}. */
+  private static RelNode multiColumnPivot(RelBuilder b, boolean groupedSource,
+      Function<RelBuilder, List<RelBuilder.AggCall>> aggCalls) {
+    return multiColumnPivot(b, groupedSource, true, aggCalls);
+  }
+
+  private static RelNode multiColumnPivot(RelBuilder b, boolean groupedSource,
+      boolean hasSubquery, Function<RelBuilder, List<RelBuilder.AggCall>> aggCalls) {
+    b.scan("EMP");
+    if (groupedSource) {
+      b.aggregate(b.groupKey(b.field("DEPTNO"), b.field("JOB"), b.field("MGR")),
+          b.sum(b.field("SAL")).as("SAL"));
+    } else {
+      b.project(b.field("DEPTNO"), b.field("JOB"), b.field("MGR"), b.field("SAL"));
+    }
+    final RelNode pivot =
+            b.pivot(b.groupKey(b.field("DEPTNO")), aggCalls.apply(b),
+            ImmutableList.of(b.field("JOB"), b.field("MGR")),
+            ImmutableMap.<String, List<RexNode>>builder()
+                .put("CLERK_7902",
+                    ImmutableList.of(b.literal("CLERK"), b.alias(b.literal(7902), "CLERK_7902")))
+                .put("ANALYST_7566",
+                    ImmutableList.of(b.literal("ANALYST"),
+                        b.alias(b.literal(7566), "ANALYST_7566")))
+                .build().entrySet())
+        .build();
+    return pivot.copy(pivot.getTraitSet().plus(new PivotRelTrait(true, hasSubquery, null)),
+        pivot.getInputs());
+  }
+
+  @Test public void testMultiColumnPivotPivotsOnOneConcatenatedKey() {
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR pivot_key IN ('CLERK|7902' AS CLERK_7902, "
+        + "'ANALYST|7566' AS ANALYST_7566))";
+    final RelNode root =
+        multiColumnPivot(relBuilder(), false, x -> ImmutableList.of(x.max(x.field("SAL"))));
+    relFn(b -> root)
+        .withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotWithTwoAliasedAggregatesKeepsSourceColumnNames() {
+    final String expectedBigQuery = "SELECT DEPTNO, MX_CLERK_7902 AS CLERK_7902_MX, "
+        + "MN_CLERK_7902 AS CLERK_7902_MN, MX_ANALYST_7566 AS ANALYST_7566_MX, "
+        + "MN_ANALYST_7566 AS ANALYST_7566_MN\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) AS MX, MIN(SAL) AS MN FOR pivot_key IN "
+        + "('CLERK|7902' AS CLERK_7902, 'ANALYST|7566' AS ANALYST_7566))";
+    final RelNode root =
+        multiColumnPivot(relBuilder(), false,
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"), x.min(x.field("SAL")).as("MN")));
+    relFn(b -> root)
+        .withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotOverGroupedSourceAddsKeyInOuterSelect() {
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key, SAL\n"
+        + "FROM (SELECT DEPTNO, SUM(SAL) AS SAL, JOB, MGR\n"
+        + "FROM scott.EMP\n"
+        + "GROUP BY JOB, MGR, DEPTNO)) PIVOT (MAX(SAL) FOR pivot_key IN "
+        + "('CLERK|7902' AS CLERK_7902, 'ANALYST|7566' AS ANALYST_7566))";
+    final RelNode root =
+        multiColumnPivot(relBuilder(), true, x -> ImmutableList.of(x.max(x.field("SAL"))));
+    relFn(b -> root)
+        .withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotOverATableSelectsTheKeyFromTheTable() {
+    final RelNode root =
+        multiColumnPivot(relBuilder(), false, false,
+            x -> ImmutableList.of(x.max(x.field("SAL"))));
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR pivot_key IN ('CLERK|7902' AS CLERK_7902, "
+        + "'ANALYST|7566' AS ANALYST_7566))";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotKeepsTheColumnListWhenTheDialectSupportsIt() {
+    final RelNode root =
+        multiColumnPivot(relBuilder(), false, x -> ImmutableList.of(x.max(x.field("SAL"))));
+    final SqlDialect dialect = new BigQuerySqlDialect(BigQuerySqlDialect.DEFAULT_CONTEXT) {
+      @Override public boolean supportsMultiColumnPivot() {
+        return true;
+      }
+    };
+    final String expected = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, SAL, JOB, MGR\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR (JOB, MGR) IN (('CLERK', 7902) AS CLERK_7902, "
+        + "('ANALYST', 7566) AS ANALYST_7566))";
+    relFn(b -> root).dialect(dialect).ok(expected);
+  }
+
+  /** A two-column PIVOT on EMP, grouped by DEPTNO, with the given FOR
+   * columns and value tuples. */
+  private static RelNode twoColumnPivot(RelBuilder b, String keyColumnAlias, String axis1,
+      String axis2, Function<RelBuilder, List<RelBuilder.AggCall>> aggCalls,
+      Function<RelBuilder, Map<String, List<RexNode>>> tuples) {
+    b.scan("EMP");
+    b.project(b.alias(b.field("DEPTNO"), keyColumnAlias), b.field(axis1), b.field(axis2),
+        b.field("SAL"));
+    final RelNode pivot =
+            b.pivot(b.groupKey(b.field(keyColumnAlias)), aggCalls.apply(b),
+            ImmutableList.of(b.field(axis1), b.field(axis2)),
+            tuples.apply(b).entrySet())
+        .build();
+    return pivot.copy(pivot.getTraitSet().plus(new PivotRelTrait(true, true, null)),
+        pivot.getInputs());
+  }
+
+  @Test public void testMultiColumnPivotPicksAnotherKeyNameWhenTheSourceHasPivotKey() {
+    final RelNode root =
+        twoColumnPivot(relBuilder(), "PIVOT_KEY", "JOB", "MGR",
+            x -> ImmutableList.of(x.max(x.field("SAL"))),
+            x -> ImmutableMap.of("CLERK_7902",
+                ImmutableList.of(x.literal("CLERK"), x.alias(x.literal(7902), "CLERK_7902"))));
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO AS PIVOT_KEY, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key_1,"
+        + " SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR pivot_key_1 IN ('CLERK|7902' AS CLERK_7902))";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotCastsADateValueLikeItsColumnAndANullValueNeverMatches() {
+    final RelNode root =
+        twoColumnPivot(relBuilder(), "DEPTNO", "JOB", "HIREDATE",
+            x -> ImmutableList.of(x.max(x.field("SAL"))),
+            x -> ImmutableMap.of(
+                "CLERK_81",
+                ImmutableList.of(x.literal("CLERK"),
+                    x.alias(x.getRexBuilder().makeDateLiteral(new DateString("1981-02-20")),
+                        "CLERK_81")),
+                "CLERK_NULL",
+                ImmutableList.of(x.literal("CLERK"),
+                    x.alias(
+                        x.getRexBuilder().makeNullLiteral(
+                            x.getTypeFactory().createSqlType(SqlTypeName.DATE)),
+                        "CLERK_NULL"))));
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(HIREDATE AS STRING)) AS pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR pivot_key IN "
+        + "(CONCAT('CLERK', '|', CAST(DATE '1981-02-20' AS STRING)) AS CLERK_81, "
+        + "'' AS CLERK_NULL))";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotAliasesAnUnaliasedAggregateNextToAnAliasedOne() {
+    final RelNode root =
+        twoColumnPivot(relBuilder(), "DEPTNO", "JOB", "MGR",
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"), x.min(x.field("SAL"))),
+            x -> ImmutableMap.of("CLERK_7902",
+                ImmutableList.of(x.literal("CLERK"), x.alias(x.literal(7902), "CLERK_7902"))));
+    final String expectedBigQuery = "SELECT DEPTNO, MX_CLERK_7902 AS CLERK_7902_MX, "
+        + "agg_2_CLERK_7902 AS CLERK_7902\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) AS MX, MIN(SAL) AS agg_2 FOR pivot_key IN "
+        + "('CLERK|7902' AS CLERK_7902))";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test public void testMultiColumnPivotKeepsThePivotTableAliasOnlyWhereTheDialectAllowsIt() {
+    final RelNode pivot =
+        twoColumnPivot(relBuilder(), "DEPTNO", "JOB", "MGR",
+            x -> ImmutableList.of(x.max(x.field("SAL"))),
+            x -> ImmutableMap.of("CLERK_7902",
+                ImmutableList.of(x.literal("CLERK"), x.alias(x.literal(7902), "CLERK_7902"))));
+    final RelNode root =
+        pivot.copy(pivot.getTraitSet().replace(new PivotRelTrait(true, true, "P")),
+            pivot.getInputs());
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) AS pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR pivot_key IN ('CLERK|7902' AS CLERK_7902)) AS P";
+    final String expectedSpark = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, CONCAT(JOB, '|', CAST(MGR AS STRING)) pivot_key, SAL\n"
+        + "FROM scott.EMP) PIVOT (MAX(SAL) FOR pivot_key IN ('CLERK|7902' CLERK_7902))";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery)
+        .withSpark().ok(expectedSpark);
   }
 
   @Test public void testUnpivotWithIncludeNullsAsTrueOnSalesTable() {
