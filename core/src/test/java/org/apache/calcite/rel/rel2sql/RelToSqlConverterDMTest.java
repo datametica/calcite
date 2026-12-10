@@ -8021,6 +8021,51 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testSqlServerUsageCounterSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.CPU_BUSY), "cpuBusy"),
+            builder.alias(builder.call(SqlLibraryOperators.IO_BUSY), "ioBusy"),
+            builder.alias(builder.call(SqlLibraryOperators.TOTAL_READ), "totalRead"))
+        .build();
+    final String expectedSql = "SELECT @@CPU_BUSY AS [cpuBusy], @@IO_BUSY AS [ioBusy], "
+        + "@@TOTAL_READ AS [totalRead]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testBigQueryScriptSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.BQ_ROW_COUNT), "rowCount"),
+            builder.alias(builder.call(SqlLibraryOperators.SESSION_ID), "sessionId"),
+            builder.alias(builder.call(SqlLibraryOperators.SCRIPT_JOB_ID), "jobId"))
+        .build();
+    final String expectedSql = "SELECT @@row_count AS rowCount, @@session_id AS sessionId, "
+        + "@@script.job_id AS jobId"
+        + "\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testSqlServerSessionSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.SPID), "spid"),
+            builder.alias(builder.call(SqlLibraryOperators.PROCID), "procId"),
+            builder.alias(builder.call(SqlLibraryOperators.DATEFIRST), "dateFirst"))
+        .build();
+    final String expectedSql = "SELECT @@SPID AS [spid], @@PROCID AS [procId], "
+        + "@@DATEFIRST AS [dateFirst]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testBigQuerySha256Function() {
     final RelBuilder builder = relBuilder();
     final RexNode sha256Node =
@@ -14962,6 +15007,20 @@ class RelToSqlConverterDMTest {
         .project(builder.alias(objectId, "objectId"))
         .build();
     final String expectedSql = "SELECT OBJECT_ID('tempdb..#table1', 'U') AS [objectId]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testAtErrorFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode atError =
+        builder.call(SqlLibraryOperators.AT_ERROR);
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(atError, "atError"))
+        .build();
+    final String expectedSql = "SELECT @@ERROR AS [atError]"
         + "\nFROM [scott].[EMP]";
 
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));

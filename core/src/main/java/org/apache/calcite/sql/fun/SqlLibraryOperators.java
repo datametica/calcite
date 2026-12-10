@@ -3697,6 +3697,105 @@ public abstract class SqlLibraryOperators {
           SqlFunctionCategory.SYSTEM)
           .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
 
+  /** BigQuery system variable: rows changed by the last DML statement of the script. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction BQ_ROW_COUNT =
+      SqlBasicFunction
+          .create(
+          "@@row_count",
+          ReturnTypes.DECIMAL,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** BigQuery system variable: ID of the current session, NULL outside a session. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction SESSION_ID =
+      SqlBasicFunction
+          .create(
+          "@@session_id",
+          ReturnTypes.VARCHAR,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** BigQuery system variable: job ID of the running script. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction SCRIPT_JOB_ID =
+      SqlBasicFunction
+          .create(
+          "@@script.job_id",
+          ReturnTypes.VARCHAR,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: time the engine has spent working. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction CPU_BUSY =
+      SqlBasicFunction
+          .create(
+          "@@CPU_BUSY",
+          ReturnTypes.BIGINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: time the engine has spent on input and output. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction IO_BUSY =
+      SqlBasicFunction
+          .create(
+          "@@IO_BUSY",
+          ReturnTypes.BIGINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: number of disk reads. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction TOTAL_READ =
+      SqlBasicFunction
+          .create(
+          "@@TOTAL_READ",
+          ReturnTypes.BIGINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: session ID of the current connection. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction SPID =
+      SqlBasicFunction
+          .create(
+          "@@SPID",
+          ReturnTypes.explicit(SqlTypeName.SMALLINT),
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: object ID of the running procedure. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction PROCID =
+      SqlBasicFunction
+          .create(
+          "@@PROCID",
+          ReturnTypes.INTEGER,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
+  /** SQL Server system variable: first day of the week, 7 for Sunday. */
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction DATEFIRST =
+      SqlBasicFunction
+          .create(
+          "@@DATEFIRST",
+          ReturnTypes.TINYINT,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
   @LibraryOperator(libraries = {ORACLE})
   public static final SqlFunction TRUNC_ORACLE =
       new SqlFunction(
@@ -3757,6 +3856,16 @@ public abstract class SqlLibraryOperators {
           null,
           OperandTypes.STRING,
           SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction AT_ERROR =
+      SqlBasicFunction
+          .create(
+          "@@ERROR",
+          ReturnTypes.INTEGER,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
 
   @LibraryOperator(libraries = {NETEZZA})
   public static final SqlFunction TRUE =
