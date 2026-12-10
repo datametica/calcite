@@ -15254,6 +15254,42 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.SNOWFLAKE.getDialect()), isLinux(expectedSql));
   }
 
+  /** Test case for the {@code REGR_R2} aggregate function (RSFB-5733).
+   *
+   * <p>The operator is source-neutral. BigQuery has no builtin of this name, so the BigQuery
+   * converter of the consumer expands it, and rel2sql renders it verbatim. */
+  @Test public void testRegrR2AggFunction() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .aggregate(
+            builder.groupKey("DEPTNO"), builder.aggregateCall(SqlLibraryOperators.REGR_R2,
+            builder.field("SAL"), builder.field("EMPNO")).as("r2"))
+        .build();
+
+    final String expectedSql = "SELECT \"DEPTNO\", REGR_R2(\"SAL\", \"EMPNO\") AS \"r2\"\n"
+        + "FROM \"scott\".\"EMP\"\n"
+        + "GROUP BY \"DEPTNO\"";
+
+    assertThat(toSql(root, DatabaseProduct.SNOWFLAKE.getDialect()), isLinux(expectedSql));
+  }
+
+  /** Test case for the {@code CORR} aggregate function (RSFB-5733). */
+  @Test public void testCorrAggFunction() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .aggregate(
+            builder.groupKey(), builder.aggregateCall(SqlLibraryOperators.CORR,
+            builder.field("SAL"), builder.field("EMPNO")).as("corr_sal_empno"))
+        .build();
+
+    final String expectedSql = "SELECT CORR(SAL, EMPNO) AS corr_sal_empno\n"
+        + "FROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testBoolOrAggFunction() {
     final RelBuilder builder = relBuilder();
     final RexNode boolOrAgg =

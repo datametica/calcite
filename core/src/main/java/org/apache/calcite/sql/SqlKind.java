@@ -1142,6 +1142,12 @@ public enum SqlKind {
   /** The {@code SKEW} aggregate function. */
   SKEW,
 
+  /** The {@code REGR_R2} aggregate function. */
+  REGR_R2,
+
+  /** The {@code CORR} aggregate function. */
+  CORR,
+
   /** The {@code STDDEV_POP} aggregate function. */
   STDDEV_POP,
 
