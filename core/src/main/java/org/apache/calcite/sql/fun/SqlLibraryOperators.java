@@ -3758,6 +3758,16 @@ public abstract class SqlLibraryOperators {
           OperandTypes.STRING,
           SqlFunctionCategory.SYSTEM);
 
+  @LibraryOperator(libraries = {SQL_SERVER})
+  public static final SqlFunction AT_ERROR =
+      SqlBasicFunction
+          .create(
+          "@@ERROR",
+          ReturnTypes.INTEGER,
+          OperandTypes.NILADIC,
+          SqlFunctionCategory.SYSTEM)
+          .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
+
   @LibraryOperator(libraries = {NETEZZA})
   public static final SqlFunction TRUE =
       new SqlFunction(
