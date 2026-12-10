@@ -4961,15 +4961,6 @@ public abstract class SqlLibraryOperators {
               OperandTypes.NUMERIC)
           .withFunctionType(SqlFunctionCategory.NUMERIC);
 
-  /**
-   * The {@code REGR_R2(y, x)} aggregate function.
-   *
-   * <p>Returns the coefficient of determination of a linear regression over the rows where y and
-   * x are both not null. By the SQL standard rule it is NULL when VAR_POP(x) = 0, 1 when
-   * VAR_POP(y) = 0, and POWER(CORR(y, x), 2) otherwise. Source-neutral: Snowflake, Teradata and
-   * Oracle all expose this construct. BigQuery has no builtin of this name, so each target's
-   * renderer owns how it is expressed.
-   */
   @LibraryOperator(libraries = {SNOWFLAKE, TERADATA, ORACLE})
   public static final SqlAggFunction REGR_R2 =
       SqlBasicAggFunction
@@ -4978,11 +4969,6 @@ public abstract class SqlLibraryOperators {
               OperandTypes.NUMERIC_NUMERIC)
           .withFunctionType(SqlFunctionCategory.NUMERIC);
 
-  /**
-   * The {@code CORR(y, x)} aggregate function.
-   *
-   * <p>Returns the Pearson correlation coefficient of the rows where y and x are both not null.
-   */
   @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE, TERADATA, ORACLE})
   public static final SqlAggFunction CORR =
       SqlBasicAggFunction

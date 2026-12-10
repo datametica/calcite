@@ -15254,10 +15254,7 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.SNOWFLAKE.getDialect()), isLinux(expectedSql));
   }
 
-  /** Test case for the {@code REGR_R2} aggregate function (RSFB-5733).
-   *
-   * <p>The operator is source-neutral. BigQuery has no builtin of this name, so the BigQuery
-   * converter of the consumer expands it, and rel2sql renders it verbatim. */
+  /** Test case for the {@code REGR_R2} aggregate function (RSFB-5733). */
   @Test public void testRegrR2AggFunction() {
     final RelBuilder builder = relBuilder();
     final RelNode root = builder
