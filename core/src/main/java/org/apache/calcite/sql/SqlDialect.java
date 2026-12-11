@@ -872,6 +872,15 @@ public class SqlDialect {
     return true;
   }
 
+  /**
+   * Returns the name of a PIVOT column for an IN value alias and an aggregate
+   * alias. The default, {@code <value alias>_<aggregate alias>}, is how
+   * Calcite's {@code RelBuilder.pivot}, Oracle and Spark name it.
+   */
+  public String getPivotColumnName(String valueAlias, String aggregateAlias) {
+    return valueAlias + "_" + aggregateAlias;
+  }
+
   public boolean supportsUnpivot() {
     return false;
   }
