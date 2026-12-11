@@ -163,6 +163,8 @@ public class CTERelToSqlUtil {
       fetchFromSqlWithItemNode(sqlNode, sqlNodes);
     } else if (sqlNode instanceof SqlPivot) {
       fetchSqlWithItems(((SqlPivot) sqlNode).query, sqlNodes);
+    } else if (sqlNode instanceof SqlUnpivot) {
+      fetchSqlWithItems(((SqlUnpivot) sqlNode).query, sqlNodes);
     } else if (sqlNode instanceof SqlCase) {
       SqlCase sqlCase = (SqlCase) sqlNode;
       fetchSqlWithSelectList(sqlCase.getWhenOperands(), sqlNodes);
@@ -358,6 +360,21 @@ public class CTERelToSqlUtil {
     return null;
   }
 
+  /**
+   * Puts the CTE name back in the source of a PIVOT / UNPIVOT. A source that is the CTE itself
+   * ({@code cte} or {@code AS(cte, alias)}) becomes the CTE identifier (the alias is kept); a
+   * sub-query source ({@code (SELECT ... FROM cte)}) gets the CTE name in its own FROM.
+   */
+  private static void restoreCteInPivotSource(SqlCall pivotOrUnpivot) {
+    SqlNode query = pivotOrUnpivot.operand(0);
+    SqlNode resolvedQuery = resolveUnpivotCteQuery(query);
+    if (resolvedQuery != null) {
+      pivotOrUnpivot.setOperand(0, resolvedQuery);
+    } else {
+      updatePivotSubQuerySource(query);
+    }
+  }
+
   private static void processBasicCall(SqlNode sqlNode) {
     if (sqlNode instanceof SqlBasicCall) {
       if (isNestedCte(sqlNode)) {
@@ -396,6 +413,10 @@ public class CTERelToSqlUtil {
   private static void updateNodeOrJoin(SqlNode node) {
     if (node instanceof SqlJoin) {
       updateSqlJoinNode((SqlJoin) node);
+    } else if (node instanceof SqlPivot || node instanceof SqlUnpivot) {
+      // A PIVOT / UNPIVOT without a table alias is a bare join side (dialects where
+      // supportsPivotTableAlias() is false, e.g. Spark).
+      restoreCteInPivotSource((SqlCall) node);
     } else if (node instanceof SqlBasicCall) {
       updateNode(node);
     } else {
@@ -435,6 +456,10 @@ public class CTERelToSqlUtil {
         && ((SqlBasicCall) ((SqlPivot) operand).query).operand(0) instanceof SqlWithItem) {
       ((SqlPivot) ((SqlBasicCall) parentNode).getOperandList().get(0)).setOperand(0,
           ((SqlWithItem) ((SqlBasicCall) ((SqlPivot) operand).query).operand(0)).name);
+    } else if (operand instanceof SqlPivot || operand instanceof SqlUnpivot) {
+      // AS(PIVOT(...), alias) or AS(UNPIVOT(...), alias) in a FROM list whose source is a
+      // sub-query that reads a CTE: put the CTE name back inside the source.
+      restoreCteInPivotSource((SqlCall) operand);
     } else if (operand instanceof SqlWithItem) {
       SqlIdentifier identifier = fetchCTEIdentifier(parentNode);
       if (identifier != null) {

@@ -16366,6 +16366,157 @@ class RelToSqlConverterDMTest {
     assertThat(((SqlWithItem) sqlNodes.get(0)).name.toString(), is("R"));
   }
 
+  /** RORAB-4128: a PIVOT over a sub-query that reads a CTE sits in the FROM list as
+   * {@code AS(PIVOT, alias)}, under a CROSS JOIN, in both branches of a UNION ALL.
+   * The sub-query must read the CTE by its name, not print the inline CTE definition
+   * {@code (A4 AS (SELECT ...))}. */
+  @Test void testCteInPivotSubQueryUnderJoinAndUnionIsReadByName() throws Exception {
+    final String sql = "SELECT * FROM (SELECT * FROM (SELECT RID, STYPE, SID FROM A4)"
+        + " PIVOT (MAX(SID) FOR STYPE IN ('Supermarket' AS SM)) AS P) AS T8"
+        + " CROSS JOIN (SELECT MX FROM A1) AS X"
+        + " UNION ALL"
+        + " SELECT * FROM (SELECT * FROM (SELECT RID, STYPE, SID FROM A5)"
+        + " PIVOT (MAX(SID) FOR STYPE IN ('Supermarket' AS SM)) AS P) AS T28"
+        + " CROSS JOIN (SELECT MX FROM A1) AS X";
+    final SqlNode body = SqlParser.create(sql).parseQuery();
+    inlineCteDefinition(body, "A4", "SELECT * FROM A3");
+    inlineCteDefinition(body, "A5", "SELECT * FROM A4");
+    assertThat(renderOneLine(body),
+        containsString("A4 AS (SELECT"));
+
+    assertThat(collectAndRestoreCtes(body), is("A4,A5"));
+
+    final String actual = renderOneLine(body);
+    assertThat(actual, not(containsString(" AS (SELECT")));
+    assertThat(actual, containsString("FROM A4) PIVOT"));
+    assertThat(actual, containsString("FROM A5) PIVOT"));
+  }
+
+  /** RORAB-4128: a PIVOT over a sub-query that reads a CTE, straight in each UNION ALL branch
+   * (no join, the second branch has a WHERE). Both inline CTE bodies become CTE names. */
+  @Test void testCteInPivotSubQueryInUnionBranchIsReadByName() throws Exception {
+    final String sql = "SELECT * FROM (SELECT RID, STYPE, SID FROM B2)"
+        + " PIVOT (COUNT(SID) FOR STYPE IN ('Supermarket' AS SM)) AS P"
+        + " UNION ALL"
+        + " SELECT * FROM (SELECT RID, STYPE, SID FROM B1 WHERE RID IS NULL)"
+        + " PIVOT (COUNT(SID) FOR STYPE IN ('Supermarket' AS SM)) AS P";
+    final SqlNode body = SqlParser.create(sql).parseQuery();
+    inlineCteDefinition(body, "B1", "SELECT STORE_TYPE AS STYPE, STORE_ID AS SID FROM STORE");
+    inlineCteDefinition(body, "B2", "SELECT * FROM B1");
+    assertThat(renderOneLine(body),
+        containsString("B2 AS (SELECT"));
+
+    assertThat(collectAndRestoreCtes(body), is("B2,B1"));
+
+    final String actual = renderOneLine(body);
+    assertThat(actual, not(containsString(" AS (SELECT")));
+    assertThat(actual, containsString("FROM B2) PIVOT"));
+    assertThat(actual, containsString("FROM B1 WHERE RID IS NULL) PIVOT"));
+  }
+
+  /** RORAB-4128: a PIVOT without a table alias (dialects where supportsPivotTableAlias() is false)
+   * is a bare join side. Its sub-query source must read the CTE by name too. */
+  @Test void testCteInUnaliasedPivotSubQueryAsJoinSideIsReadByName() throws Exception {
+    final String sql = "SELECT * FROM (SELECT RID, STYPE, SID FROM A4)"
+        + " PIVOT (MAX(SID) FOR STYPE IN ('Supermarket' AS SM))"
+        + " CROSS JOIN (SELECT MX FROM A1) AS X";
+    final SqlNode body = SqlParser.create(sql).parseQuery();
+    inlineCteDefinition(body, "A4", "SELECT * FROM A3");
+    assertThat(renderOneLine(body), containsString("A4 AS (SELECT"));
+
+    assertThat(collectAndRestoreCtes(body), is("A4"));
+
+    final String actual = renderOneLine(body);
+    assertThat(actual, not(containsString(" AS (SELECT")));
+    assertThat(actual, containsString("FROM A4) PIVOT"));
+  }
+
+  /** RORAB-4128: an UNPIVOT without a table alias is a bare join side. Its sub-query source
+   * must read the CTE by name too. */
+  @Test void testCteInUnaliasedUnpivotSubQueryAsJoinSideIsReadByName() throws Exception {
+    final String sql = "SELECT * FROM (SELECT RID, SM FROM A4)"
+        + " UNPIVOT (SID FOR STYPE IN (SM))"
+        + " CROSS JOIN (SELECT MX FROM A1) AS X";
+    final SqlNode body = SqlParser.create(sql).parseQuery();
+    inlineCteDefinition(body, "A4", "SELECT * FROM A3");
+    assertThat(renderOneLine(body), containsString("A4 AS (SELECT"));
+
+    assertThat(collectAndRestoreCtes(body), is("A4"));
+
+    final String actual = renderOneLine(body);
+    assertThat(actual, not(containsString(" AS (SELECT")));
+    assertThat(actual, containsString("FROM A4) UNPIVOT"));
+  }
+
+  /** RORAB-4128: the same shape for UNPIVOT, in an aliased FROM item under a CROSS JOIN. Covers a
+   * sub-query source that reads the CTE and an UNPIVOT that reads the CTE directly. */
+  @Test void testCteInUnpivotSourceUnderJoinIsReadByName() throws Exception {
+    final String sql = "SELECT * FROM (SELECT * FROM (SELECT RID, SM FROM A4)"
+        + " UNPIVOT (SID FOR STYPE IN (SM)) AS U) AS T8"
+        + " CROSS JOIN (SELECT * FROM A5 UNPIVOT (SID FOR STYPE IN (SM)) AS V) AS T9";
+    final SqlNode body = SqlParser.create(sql).parseQuery();
+    inlineCteDefinition(body, "A4", "SELECT * FROM A3");
+    inlineCteDefinition(body, "A5", "SELECT * FROM A4");
+    assertThat(renderOneLine(body),
+        containsString("A5 AS (SELECT"));
+
+    assertThat(collectAndRestoreCtes(body), is("A4,A5"));
+
+    final String actual = renderOneLine(body);
+    assertThat(actual, not(containsString(" AS (SELECT")));
+    assertThat(actual, containsString("FROM A4) UNPIVOT"));
+    assertThat(actual, containsString("FROM A5 UNPIVOT"));
+  }
+
+  /** Runs the two CTE steps in the order rel2sql runs them: collect the inline CTE definitions
+   * for the WITH list, then put the CTE names back. Returns the collected names, comma separated. */
+  private static String collectAndRestoreCtes(SqlNode body) {
+    final List<SqlNode> withItems = new ArrayList<>();
+    CTERelToSqlUtil.fetchSqlWithItemNodes(body, withItems);
+    CTERelToSqlUtil.updateSqlNode(body);
+    final List<String> names = new ArrayList<>();
+    for (SqlNode withItem : withItems) {
+      names.add(((SqlWithItem) withItem).name.toString());
+    }
+    return String.join(",", names);
+  }
+
+  /** Renders {@code node} for BigQuery on one line, without identifier quotes. */
+  private static String renderOneLine(SqlNode node) {
+    return node.toSqlString(DatabaseProduct.BIG_QUERY.getDialect()).getSql()
+        .replace("`", "").replaceAll("\\s+", " ");
+  }
+
+  /** Replaces each reference to {@code cteName} (a FROM item, or the source of a PIVOT / UNPIVOT)
+   * with the inline CTE definition {@code cteName AS (body)}, the shape rel2sql builds for a CTE
+   * reference before {@link CTERelToSqlUtil} puts the name back. */
+  private static void inlineCteDefinition(SqlNode node, String cteName, String cteBody)
+      throws Exception {
+    if (!(node instanceof SqlCall)) {
+      return;
+    }
+    final SqlCall call = (SqlCall) node;
+    final SqlWithItem definition =
+        new SqlWithItem(SqlParserPos.ZERO, new SqlIdentifier(cteName, SqlParserPos.ZERO), null,
+            SqlParser.create(cteBody).parseQuery());
+    if (call instanceof SqlSelect) {
+      final SqlSelect select = (SqlSelect) call;
+      if (select.getFrom() instanceof SqlIdentifier
+          && select.getFrom().toString().equals(cteName)) {
+        select.setFrom(definition);
+        return;
+      }
+    } else if ((call.getKind() == SqlKind.PIVOT || call.getKind() == SqlKind.UNPIVOT)
+        && call.operand(0) instanceof SqlIdentifier
+        && call.operand(0).toString().equals(cteName)) {
+      call.setOperand(0, definition);
+      return;
+    }
+    for (SqlNode operand : call.getOperandList()) {
+      inlineCteDefinition(operand, cteName, cteBody);
+    }
+  }
+
   @Test public void testForAllOperator() {
     final RelBuilder builder = relBuilder();
     final RelNode subQuery = builder
