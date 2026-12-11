@@ -4961,6 +4961,22 @@ public abstract class SqlLibraryOperators {
               OperandTypes.NUMERIC)
           .withFunctionType(SqlFunctionCategory.NUMERIC);
 
+  @LibraryOperator(libraries = {SNOWFLAKE, TERADATA, ORACLE})
+  public static final SqlAggFunction REGR_R2 =
+      SqlBasicAggFunction
+          .create("REGR_R2", SqlKind.REGR_R2,
+              ReturnTypes.DOUBLE_NULLABLE,
+              OperandTypes.NUMERIC_NUMERIC)
+          .withFunctionType(SqlFunctionCategory.NUMERIC);
+
+  @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE, TERADATA, ORACLE})
+  public static final SqlAggFunction CORR =
+      SqlBasicAggFunction
+          .create("CORR", SqlKind.CORR,
+              ReturnTypes.DOUBLE_NULLABLE,
+              OperandTypes.NUMERIC_NUMERIC)
+          .withFunctionType(SqlFunctionCategory.NUMERIC);
+
   @LibraryOperator(libraries = {SNOWFLAKE})
   public static final SqlFunction DAYOFWEEKISO =
       new SqlFunction(
