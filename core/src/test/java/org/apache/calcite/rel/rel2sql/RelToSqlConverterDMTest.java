@@ -25,6 +25,7 @@ import org.apache.calcite.plan.CTEScopeTrait;
 import org.apache.calcite.plan.CommentTrait;
 import org.apache.calcite.plan.GroupByWithQualifyHavingRankRelTrait;
 import org.apache.calcite.plan.MergeSortProjectTrait;
+import org.apache.calcite.plan.PivotRelTrait;
 import org.apache.calcite.plan.QualifyRelTrait;
 import org.apache.calcite.plan.QualifyRelTraitDef;
 import org.apache.calcite.plan.RelOptRule;
@@ -16388,5 +16389,185 @@ class RelToSqlConverterDMTest {
         + "\nWHERE (1, 2) > ALL (SELECT \"EMPNO\", \"JOB\""
         + "\nFROM \"scott\".\"EMP\")";
     assertThat(toSql(root, DatabaseProduct.CALCITE.getDialect()), isLinux(expectedSql));
+  }
+
+  /** Builds the PIVOT that Raven builds for a case-sensitive source such as Snowflake when the
+   * FOR column {@code K} of the pivot sub-query is an expression:
+   *
+   * <pre>
+   * Aggregate(group=other columns, '11'=MAX(full_name) FILTER $f, '12'=... FILTER $f') [pivot]
+   *   Project(store_id, department_id, full_name, extra columns, K = axis,
+   *           $f  = IS TRUE(axis AS 'K' = '11' AS "'11'"),
+   *           $f' = IS TRUE(axis AS 'K' = '12' AS "'12'"))                        [sub-query]
+   * </pre>
+   *
+   * <p>{@code extraColumns} are added to the sub-query before {@code K} (for example a
+   * window column); they are grouping columns of the pivot. */
+  private static RelNode snowflakePivotOverComputedForColumn(RelBuilder builder, RexNode axis,
+      List<RexNode> extraColumns, List<String> extraNames) {
+    final List<RexNode> columns = new ArrayList<>();
+    final List<String> names = new ArrayList<>();
+    columns.add(builder.field("store_id"));
+    names.add("STORE_ID");
+    columns.add(builder.field("department_id"));
+    names.add("DEPARTMENT_ID");
+    columns.add(builder.field("full_name"));
+    names.add("FULL_NAME");
+    columns.addAll(extraColumns);
+    names.addAll(extraNames);
+    columns.add(axis);
+    names.add("K");
+    for (String value : ImmutableList.of("11", "12")) {
+      columns.add(
+          builder.call(SqlStdOperatorTable.IS_TRUE,
+              builder.call(SqlStdOperatorTable.EQUALS, builder.alias(axis, "K"),
+                  builder.alias(builder.literal(value), "'" + value + "'"))));
+      names.add("$f" + names.size());
+    }
+    final RelNode input = builder.project(columns, names, true).build();
+    final RelNode pivotInput =
+        input.copy(input.getTraitSet().plus(new PivotRelTrait(false, true, null)),
+            input.getInputs());
+    final int filterIndex = names.size() - 2;
+    final List<Integer> groupFields = new ArrayList<>();
+    groupFields.add(0);
+    groupFields.add(1);
+    for (int i = 3; i < 3 + extraColumns.size(); i++) {
+      groupFields.add(i);
+    }
+    final RelNode pivot = builder.push(pivotInput)
+        .aggregate(builder.groupKey(ImmutableBitSet.of(groupFields)),
+            builder.max(builder.field(2)).filter(builder.field(filterIndex)).as("'11'"),
+            builder.max(builder.field(2)).filter(builder.field(filterIndex + 1)).as("'12'"))
+        .build();
+    return pivot.copy(pivot.getTraitSet().plus(new PivotRelTrait(true, true, "p")),
+        pivot.getInputs());
+  }
+
+  private static RelBuilder snowflakePivotRelBuilder() {
+    return foodmartRelBuilder()
+        .transform(c -> c.withPruneInputOfAggregate(false).withSimplify(false));
+  }
+
+  private static RexNode concatAsVarchar(RelBuilder builder, RexNode left, RexNode right) {
+    return builder.call(SqlStdOperatorTable.CONCAT,
+        builder.cast(left, SqlTypeName.VARCHAR), builder.cast(right, SqlTypeName.VARCHAR));
+  }
+
+  /** RSFB-5726: the FOR column is the department id concatenated with a ROW_NUMBER window.
+   * The sub-query column K used to fail with a ClassCastException (SqlBasicCall cannot be cast
+   * to SqlLiteral) in isSqlNodeValid. K must stay a sub-query column and the pivot must
+   * compare K with the IN literals. */
+  @Test void testPivotForColumnConcatenatedWithWindowFunction() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode rowNumber = builder.aggregateCall(SqlStdOperatorTable.ROW_NUMBER)
+        .over()
+        .partitionBy(builder.field("store_id"), builder.field("department_id"))
+        .orderBy(builder.field("full_name"))
+        .toRex();
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"), rowNumber);
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(rowNumber),
+            ImmutableList.of("RN"));
+    final String rowNumberSql = "ROW_NUMBER() OVER (PARTITION BY store_id, department_id "
+        + "ORDER BY full_name IS NULL, full_name)";
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + rowNumberSql + " AS RN, "
+        + "CAST(department_id AS STRING) || CAST(" + rowNumberSql + " AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726: the FOR column is a column concatenated with a function call over a column
+   * (no window function). It failed the same way (SqlIdentifier cannot be cast to
+   * SqlLiteral). */
+  @Test void testPivotForColumnConcatenatedWithFunctionCall() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"),
+        builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name")));
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
+            ImmutableList.of());
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + "CAST(department_id AS STRING) || CAST(UPPER(full_name) AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726: the function call is the first operand of the FOR column expression. */
+  @Test void testPivotForColumnFunctionCallConcatenatedWithColumn() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode axis = concatAsVarchar(builder,
+        builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name")),
+        builder.field("department_id"));
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
+            ImmutableList.of());
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + "CAST(UPPER(full_name) AS STRING) || CAST(department_id AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726 control: a FOR column concatenated with a string literal already translated.
+   * Its output must not change. */
+  @Test void testPivotForColumnConcatenatedWithLiteral() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"),
+        builder.literal("x"));
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
+            ImmutableList.of());
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + "CAST(department_id AS STRING) || 'x' AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726: a filter over the pivot result (a WHERE in the source, e.g. on the window
+   * column RN) must stay a WHERE on the wrapped pivot. It used to go to the HAVING branch,
+   * which BigQuery rejects without GROUP BY or aggregation. */
+  @Test void testFilterOverPivotWithComputedForColumnIsWhere() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode rowNumber = builder.aggregateCall(SqlStdOperatorTable.ROW_NUMBER)
+        .over()
+        .partitionBy(builder.field("store_id"), builder.field("department_id"))
+        .orderBy(builder.field("full_name"))
+        .toRex();
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"), rowNumber);
+    final RelNode pivot =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(rowNumber),
+            ImmutableList.of("RN"));
+    final RelNode root = builder.push(pivot)
+        .filter(builder.equals(builder.field("RN"), builder.literal(1)))
+        .build();
+    final String rowNumberSql = "ROW_NUMBER() OVER (PARTITION BY store_id, department_id "
+        + "ORDER BY full_name IS NULL, full_name)";
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, " + rowNumberSql + " AS RN, "
+        + "CAST(department_id AS STRING) || CAST(" + rowNumberSql + " AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p) AS t0\n"
+        + "WHERE RN = 1";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 }
