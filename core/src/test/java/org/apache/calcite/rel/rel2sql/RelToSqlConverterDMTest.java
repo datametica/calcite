@@ -25,6 +25,7 @@ import org.apache.calcite.plan.CTEScopeTrait;
 import org.apache.calcite.plan.CommentTrait;
 import org.apache.calcite.plan.GroupByWithQualifyHavingRankRelTrait;
 import org.apache.calcite.plan.MergeSortProjectTrait;
+import org.apache.calcite.plan.PivotRelTrait;
 import org.apache.calcite.plan.QualifyRelTrait;
 import org.apache.calcite.plan.QualifyRelTraitDef;
 import org.apache.calcite.plan.RelOptRule;
@@ -150,6 +151,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
@@ -458,6 +460,263 @@ class RelToSqlConverterDMTest {
         + "WHERE employee_id = 100) <= reserve_employee.birth_date\n"
         + "INNER JOIN foodmart.department ON employee.department_id = department.department_id";
     sql(query).withBigQuery().ok(expected);
+  }
+
+  /** A PIVOT on JOB over EMP, built the way Raven builds an Oracle PIVOT: the
+   * group key keeps every source column, so the PIVOT source query keeps them. */
+  private static RelNode pivotOnJob(RelBuilder b,
+      Function<RelBuilder, List<RelBuilder.AggCall>> aggCalls,
+      Function<String, String> valueName) {
+    return pivotOnJob(b, aggCalls, valueName, null);
+  }
+
+  private static RelNode pivotOnJob(RelBuilder b,
+      Function<RelBuilder, List<RelBuilder.AggCall>> aggCalls,
+      Function<String, String> valueName, @Nullable String pivotAlias) {
+    return pivotOnJob(b, aggCalls, valueName, valueName, pivotAlias);
+  }
+
+  private static RelNode pivotOnJob(RelBuilder b,
+      Function<RelBuilder, List<RelBuilder.AggCall>> aggCalls,
+      Function<String, String> valueName, Function<String, String> valueAlias,
+      @Nullable String pivotAlias) {
+    b.scan("EMP");
+    b.filter(b.equals(b.field("MGR"), b.literal(7839)));
+    b.project(b.field("DEPTNO"), b.field("JOB"), b.field("SAL"), b.field("COMM"));
+    final RelNode source = b.build();
+    b.push(
+        source.copy(source.getTraitSet().plus(new PivotRelTrait(false, true, null)),
+            source.getInputs()));
+    final RelNode pivot =
+        b.pivot(
+            b.groupKey(b.field("DEPTNO"), b.field("JOB"), b.field("SAL"), b.field("COMM")),
+            aggCalls.apply(b),
+            ImmutableList.of(b.alias(b.field("JOB"), "JOB")),
+            ImmutableMap.<String, List<RexNode>>builder()
+                .put(valueName.apply("CLERK"),
+                    ImmutableList.of(b.alias(b.literal("CLERK"), valueAlias.apply("CLERK"))))
+                .put(valueName.apply("ANALYST"),
+                    ImmutableList.of(b.alias(b.literal("ANALYST"), valueAlias.apply("ANALYST"))))
+                .build().entrySet())
+            .build();
+    return pivot.copy(pivot.getTraitSet().plus(new PivotRelTrait(true, true, pivotAlias)),
+        pivot.getInputs());
+  }
+
+  @Test void testPivotWithSeveralAggregatesUnderAFilterIsReadByColumnName() {
+    final RelBuilder b = relBuilder();
+    b.push(
+        pivotOnJob(b,
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.min(x.field("COMM")).as("MN")),
+            value -> value));
+    b.filter(b.greaterThan(b.field("CLERK_MX"), b.literal(5)));
+    b.project(b.field("DEPTNO"), b.field("CLERK_MX"), b.field("ANALYST_MN"));
+    final RelNode root = b.build();
+    final String expected = "SELECT DEPTNO, CLERK_MX, ANALYST_MN\n"
+        + "FROM (SELECT DEPTNO, MX_CLERK AS CLERK_MX, MN_CLERK AS CLERK_MN, MX_ANALYST AS "
+        + "ANALYST_MX, MN_ANALYST AS ANALYST_MN\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, MIN(COMM) AS MN FOR JOB IN ('CLERK' AS "
+        + "CLERK, 'ANALYST' AS ANALYST))) AS t1\n"
+        + "WHERE CLERK_MX > 5";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotWithSeveralAggregatesUnderAProjectIsReadByColumnName() {
+    final RelBuilder b = relBuilder();
+    b.push(
+        pivotOnJob(b,
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.min(x.field("COMM")).as("MN")),
+            value -> value));
+    b.project(b.field("DEPTNO"), b.field("CLERK_MX"), b.field("ANALYST_MN"));
+    final RelNode root = b.build();
+    final String expected = "SELECT DEPTNO, CLERK_MX, ANALYST_MN\n"
+        + "FROM (SELECT DEPTNO, MX_CLERK AS CLERK_MX, MN_CLERK AS CLERK_MN, MX_ANALYST AS "
+        + "ANALYST_MX, MN_ANALYST AS ANALYST_MN\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, MIN(COMM) AS MN FOR JOB IN ('CLERK' AS "
+        + "CLERK, 'ANALYST' AS ANALYST))) AS t1";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotWithSeveralAggregatesUnderASortAndATableAlias() {
+    final RelBuilder b = relBuilder();
+    b.push(
+        pivotOnJob(b,
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.min(x.field("COMM")).as("MN")),
+            value -> value, "P"));
+    b.project(b.field("DEPTNO"), b.field("ANALYST_MX"));
+    b.sort(b.desc(b.field("ANALYST_MX")));
+    final RelNode root = b.build();
+    final String expected = "SELECT DEPTNO, ANALYST_MX\n"
+        + "FROM (SELECT DEPTNO, MX_CLERK AS CLERK_MX, MN_CLERK AS CLERK_MN, MX_ANALYST AS "
+        + "ANALYST_MX, MN_ANALYST AS ANALYST_MN\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, MIN(COMM) AS MN FOR JOB IN ('CLERK' AS "
+        + "CLERK, 'ANALYST' AS ANALYST)) AS P) AS t1\n"
+        + "ORDER BY ANALYST_MX DESC NULLS FIRST";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotWithSeveralAggregatesAndValueAliasesUnlikeTheValues() {
+    final RelBuilder b = relBuilder();
+    b.push(
+        pivotOnJob(b,
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.min(x.field("COMM")).as("MN")),
+            value -> value.substring(0, 1)));
+    b.project(b.field("DEPTNO"), b.field("C_MX"), b.field("A_MN"));
+    final RelNode root = b.build();
+    final String expected = "SELECT DEPTNO, C_MX, A_MN\n"
+        + "FROM (SELECT DEPTNO, MX_C AS C_MX, MN_C AS C_MN, MX_A AS A_MX, MN_A AS A_MN\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, MIN(COMM) AS MN FOR JOB IN ('CLERK' AS C, "
+        + "'ANALYST' AS A))) AS t1";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotWithOneDistinctAggregateKeepsDistinct() {
+    final RelBuilder b = relBuilder();
+    final RelNode root =
+        pivotOnJob(b, x -> ImmutableList.of(x.count(true, null, x.field("SAL"))),
+            value -> value);
+    final String expected = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (COUNT(DISTINCT SAL) FOR JOB IN ('CLERK' AS CLERK, "
+        + "'ANALYST' AS ANALYST))";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotWithSeveralAggregatesKeepsDistinct() {
+    final RelBuilder b = relBuilder();
+    b.push(
+        pivotOnJob(b,
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.count(true, "CNT", x.field("SAL"))),
+            value -> value));
+    b.project(b.field("DEPTNO"), b.field("CLERK_CNT"));
+    final RelNode root = b.build();
+    final String expected = "SELECT DEPTNO, CLERK_CNT\n"
+        + "FROM (SELECT DEPTNO, COMM, MX_CLERK AS CLERK_MX, CNT_CLERK AS "
+        + "CLERK_CNT, MX_ANALYST AS ANALYST_MX, CNT_ANALYST AS ANALYST_CNT\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, COUNT(DISTINCT SAL) AS CNT "
+        + "FOR JOB IN ('CLERK' AS CLERK, 'ANALYST' AS ANALYST))) AS t1";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotGivesANewAliasThatDoesNotClashWithASourceAlias() {
+    final RelNode root =
+        pivotOnJob(relBuilder(),
+            x -> ImmutableList.of(x.count(), x.max(x.field("SAL")).as("agg1")),
+            value -> value);
+    final String expected = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, COMM, agg2_CLERK AS CLERK, agg1_CLERK AS "
+        + "CLERK_agg1, agg2_ANALYST AS ANALYST, agg1_ANALYST AS ANALYST_agg1\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (COUNT(*) AS agg2, MAX(SAL) AS agg1 FOR JOB "
+        + "IN ('CLERK' AS CLERK, 'ANALYST' AS ANALYST))) AS t1";
+    relFn(b -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotMatchesAValueAliasThatDiffersOnlyInCase() {
+    final RelNode root =
+        pivotOnJob(relBuilder(), x -> ImmutableList.of(x.sum(x.field("SAL"))),
+            value -> "Job" + value.substring(0, 1) + "_TOTAL",
+            value -> "JOB" + value.substring(0, 1) + "_TOTAL", null);
+    final String expected = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (SUM(SAL) FOR JOB IN ('CLERK' AS JOBC_TOTAL, "
+        + "'ANALYST' AS JOBA_TOTAL))";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testFilterOverAPivotIsAWhereNotAHaving() {
+    final RelBuilder b = relBuilder();
+    b.push(
+        pivotOnJob(b, x -> ImmutableList.of(x.max(x.field("SAL"))), value -> value + "_MX"));
+    b.filter(b.greaterThan(b.field("CLERK_MX"), b.literal(5)));
+    b.project(b.field("DEPTNO"), b.field("CLERK_MX"));
+    final RelNode root = b.build();
+    final String expected = "SELECT DEPTNO, CLERK_MX\n"
+        + "FROM (SELECT *\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) FOR JOB IN ('CLERK' AS CLERK_MX, 'ANALYST' AS "
+        + "ANALYST_MX))) AS t1\n"
+        + "WHERE CLERK_MX > 5";
+    relFn(x -> root).withBigQuery().ok(expected);
+  }
+
+  @Test void testPivotWithSeveralAliasedAggregatesRenamesBigQueryColumnsToFieldNames() {
+    final RelNode root =
+        pivotOnJob(relBuilder(),
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.min(x.field("COMM")).as("MN")),
+            value -> value);
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, MX_CLERK AS CLERK_MX, MN_CLERK AS CLERK_MN, MX_ANALYST AS "
+        + "ANALYST_MX, MN_ANALYST AS ANALYST_MN\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, MIN(COMM) AS MN FOR JOB IN ('CLERK' AS "
+        + "CLERK, 'ANALYST' AS ANALYST))) AS t1";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test void testPivotWithSeveralAliasedAggregatesNeedsNoRenameWhenNamesMatch() {
+    final RelNode root =
+        pivotOnJob(relBuilder(),
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"),
+                x.min(x.field("COMM")).as("MN")),
+            value -> value);
+    // Spark names a pivot column <value alias>_<aggregate alias>, like the pivot fields.
+    final String expectedSpark = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) MX, MIN(COMM) MN FOR JOB IN ('CLERK' CLERK, "
+        + "'ANALYST' ANALYST))";
+    relFn(b -> root).withSpark().ok(expectedSpark);
+  }
+
+  @Test void testPivotGivesAnUnaliasedAggregateNextToAnAliasedOneANewAlias() {
+    final RelNode root =
+        pivotOnJob(relBuilder(),
+            x -> ImmutableList.of(x.max(x.field("SAL")).as("MX"), x.count()),
+            value -> value);
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, COMM, MX_CLERK AS CLERK_MX, agg2_CLERK AS CLERK, "
+        + "MX_ANALYST AS ANALYST_MX, agg2_ANALYST AS ANALYST\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) AS MX, COUNT(*) AS agg2 FOR JOB IN ('CLERK' "
+        + "AS CLERK, 'ANALYST' AS ANALYST))) AS t1";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
+  }
+
+  @Test void testPivotWithOneAggregateKeepsTheValueAliasAsTheColumnName() {
+    final RelNode root =
+        pivotOnJob(relBuilder(),
+            x -> ImmutableList.of(x.max(x.field("SAL"))),
+            value -> value + "_MX");
+    // One aggregate: the value alias is the column name, so the PIVOT stays as it was.
+    final String expectedBigQuery = "SELECT *\n"
+        + "FROM (SELECT DEPTNO, JOB, SAL, COMM\n"
+        + "FROM scott.EMP\n"
+        + "WHERE MGR = 7839) PIVOT (MAX(SAL) FOR JOB IN ('CLERK' AS CLERK_MX, 'ANALYST' AS "
+        + "ANALYST_MX))";
+    relFn(b -> root).withBigQuery().ok(expectedBigQuery);
   }
 
   @Test void testPivotToSqlFromProductTable() {

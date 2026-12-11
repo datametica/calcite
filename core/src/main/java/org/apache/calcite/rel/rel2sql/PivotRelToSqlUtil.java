@@ -23,23 +23,32 @@ import org.apache.calcite.plan.RelTraitSet;
 import org.apache.calcite.plan.SubQueryAliasTrait;
 import org.apache.calcite.plan.SubQueryAliasTraitDef;
 import org.apache.calcite.rel.core.Aggregate;
+import org.apache.calcite.rel.core.AggregateCall;
 import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlCharStringLiteral;
+import org.apache.calcite.sql.SqlDialect;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlPivot;
 import org.apache.calcite.sql.SqlSelect;
+import org.apache.calcite.sql.SqlSelectKeyword;
 import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.fun.SqlCountAggFunction;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.calcite.sql.util.SqlShuttle;
+import org.apache.calcite.util.Util;
+
+import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -106,14 +115,28 @@ public class PivotRelToSqlUtil {
     SqlNodeList pivotInClauseValueNodes =
         getPivotInClauseValueNodes(selectColumnList, aggregateInClauseFieldList);
 
+    SqlNodeList pivotSelectList = SqlNodeList.EMPTY;
+    List<SqlNode> inValues = distinctInValues(pivotInClauseValueNodes);
+    List<String> valueAliases = inValueAliases(inValues);
+    int aggregateCount = inValues.isEmpty() ? 0 : e.getAggCallList().size() / inValues.size();
+    if (valueAliases != null && aggregateCount > 1
+        && aggregateCount * inValues.size() == e.getAggCallList().size()) {
+      List<String> aggAliases = aggregateAliases(e, valueAliases.get(0), aggregateCount);
+      pivotAggregateColumnList = aliasedAggregateNodes(e, aggAliases);
+      pivotInClauseValueNodes = new SqlNodeList(inValues, pos);
+      pivotSelectList =
+          pivotColumnSelectList(e, builder.context.dialect, valueAliases, aggAliases,
+              axisNodeList);
+    }
+
     //create Pivot Node
-    return wrapSqlPivotInSqlSelectSqlNode(
-        builder, query, pivotAggregateColumnList, axisNodeList, pivotInClauseValueNodes);
+    return wrapSqlPivotInSqlSelectSqlNode(builder, query, pivotAggregateColumnList,
+        axisNodeList, pivotInClauseValueNodes, pivotSelectList);
   }
 
   private SqlNode wrapSqlPivotInSqlSelectSqlNode(
       SqlImplementor.Builder builder, SqlNode query, SqlNodeList pivotAggregateColumnList,
-      SqlNodeList axisNodeList, SqlNodeList pivotInClauseValueNodes) {
+      SqlNodeList axisNodeList, SqlNodeList pivotInClauseValueNodes, SqlNodeList selectList) {
     SqlPivot sqlPivot =
         new SqlPivot(pos, query, pivotAggregateColumnList, axisNodeList, pivotInClauseValueNodes);
     SqlNode sqlTableAlias = sqlPivot;
@@ -123,10 +146,142 @@ public class PivotRelToSqlUtil {
               new SqlIdentifier(pivotTableAlias, pos));
     }
     SqlNode select =
-        new SqlSelect(SqlParserPos.ZERO, null, SqlNodeList.EMPTY, sqlTableAlias,
+        new SqlSelect(SqlParserPos.ZERO, null, selectList, sqlTableAlias,
             null, null, null, null, builder.select.getOrderList(),
             null, null, SqlNodeList.EMPTY);
     return select;
+  }
+
+  /** The IN items once each, in order: an aggregate call per value repeats them. */
+  private static List<SqlNode> distinctInValues(SqlNodeList inClauseValueNodes) {
+    Map<String, SqlNode> distinct = new LinkedHashMap<>();
+    for (SqlNode inValue : inClauseValueNodes) {
+      distinct.putIfAbsent(inValue.toString(), inValue);
+    }
+    return new ArrayList<>(distinct.values());
+  }
+
+  /** The alias of each IN item ({@code 'SUB1' AS SUB1}), or null when one has none. */
+  private static @Nullable List<String> inValueAliases(List<SqlNode> inValues) {
+    List<String> aliases = new ArrayList<>();
+    for (SqlNode inValue : inValues) {
+      if (!(inValue instanceof SqlBasicCall)
+          || ((SqlBasicCall) inValue).getOperator() != SqlStdOperatorTable.AS
+          || !(((SqlBasicCall) inValue).operand(1) instanceof SqlIdentifier)) {
+        return null;
+      }
+      aliases.add(((SqlIdentifier) ((SqlBasicCall) inValue).operand(1)).getSimple());
+    }
+    return aliases;
+  }
+
+  /**
+   * The alias of each aggregate of a PIVOT with several aggregates. RelBuilder
+   * names a pivot column {@code <value alias>_<aggregate alias>}, so the alias is
+   * what follows the first value alias in the name of the first value's calls.
+   * An aggregate without one gets a new alias: a PIVOT with several aggregates
+   * needs an alias on each of them.
+   */
+  private static List<String> aggregateAliases(Aggregate e, String firstValueAlias,
+      int aggregateCount) {
+    List<@Nullable String> sourceAliases = new ArrayList<>();
+    for (int i = 0; i < aggregateCount; i++) {
+      String name = e.getAggCallList().get(i).name;
+      String prefix = firstValueAlias + "_";
+      sourceAliases.add(name != null && name.length() > prefix.length()
+          && name.regionMatches(true, 0, prefix, 0, prefix.length())
+          ? name.substring(prefix.length()) : null);
+    }
+    List<String> aliases = new ArrayList<>();
+    for (int i = 0; i < aggregateCount; i++) {
+      String alias = sourceAliases.get(i);
+      if (alias == null) {
+        int suffix = i + 1;
+        alias = "agg" + suffix;
+        while (sourceAliases.contains(alias) || aliases.contains(alias)) {
+          alias = "agg" + ++suffix;
+        }
+      }
+      aliases.add(alias);
+    }
+    return aliases;
+  }
+
+  private SqlNodeList aliasedAggregateNodes(Aggregate e, List<String> aggAliases) {
+    SqlNodeList aggregateNodes = new SqlNodeList(pos);
+    for (int i = 0; i < aggAliases.size(); i++) {
+      AggregateCall aggCall = e.getAggCallList().get(i);
+      List<SqlNode> arguments = new ArrayList<>();
+      for (int arg : aggCall.getArgList()) {
+        arguments.add(
+            new SqlIdentifier(e.getInput().getRowType().getFieldNames().get(arg), pos));
+      }
+      if (arguments.isEmpty()) {
+        arguments.add(SqlIdentifier.STAR);
+      }
+      SqlNode aggregate =
+          aggCall.getAggregation().createCall(
+              aggCall.isDistinct() ? SqlSelectKeyword.DISTINCT.symbol(pos) : null,
+              pos, arguments);
+      aggregateNodes.add(
+          SqlStdOperatorTable.AS.createCall(pos, aggregate,
+              new SqlIdentifier(aggAliases.get(i), pos)));
+    }
+    return aggregateNodes;
+  }
+
+  /**
+   * The select list over a PIVOT with several aggregates. It renames each pivot
+   * column from the name the target dialect gives it
+   * ({@link SqlDialect#getPivotColumnName}) to the name of the pivot field, or
+   * is empty ({@code SELECT *}) when the names are the same.
+   */
+  private SqlNodeList pivotColumnSelectList(Aggregate e, SqlDialect dialect,
+      List<String> valueAliases, List<String> aggAliases, SqlNodeList axisNodeList) {
+    List<String> fieldNames = e.getRowType().getFieldNames();
+    int groupCount = e.getGroupCount();
+    Set<String> consumedColumns = pivotConsumedColumns(e, axisNodeList);
+    SqlNodeList selectList = new SqlNodeList(pos);
+    for (int i = 0; i < groupCount; i++) {
+      if (!consumedColumns.contains(fieldNames.get(i).toUpperCase(Locale.ROOT))) {
+        selectList.add(new SqlIdentifier(fieldNames.get(i), pos));
+      }
+    }
+    boolean renamed = false;
+    for (int i = 0; i < e.getAggCallList().size(); i++) {
+      String pivotColumnName =
+          dialect.getPivotColumnName(valueAliases.get(i / aggAliases.size()),
+              aggAliases.get(i % aggAliases.size()));
+      String fieldName = fieldNames.get(groupCount + i);
+      if (pivotColumnName.equals(fieldName)) {
+        selectList.add(new SqlIdentifier(fieldName, pos));
+      } else {
+        renamed = true;
+        selectList.add(
+            SqlStdOperatorTable.AS.createCall(pos, new SqlIdentifier(pivotColumnName, pos),
+                new SqlIdentifier(fieldName, pos)));
+      }
+    }
+    return renamed ? selectList : SqlNodeList.EMPTY;
+  }
+
+  /** The source columns a PIVOT consumes, in upper case: the FOR columns and the
+   * aggregate arguments. The PIVOT output does not have them. */
+  private static Set<String> pivotConsumedColumns(Aggregate e, SqlNodeList axisNodeList) {
+    Set<String> columns = new HashSet<>();
+    axisNodeList.accept(new SqlShuttle() {
+      @Override public SqlNode visit(SqlIdentifier identifier) {
+        columns.add(Util.last(identifier.names).toUpperCase(Locale.ROOT));
+        return identifier;
+      }
+    });
+    List<String> inputFieldNames = e.getInput().getRowType().getFieldNames();
+    for (AggregateCall aggCall : e.getAggCallList()) {
+      for (int arg : aggCall.getArgList()) {
+        columns.add(inputFieldNames.get(arg).toUpperCase(Locale.ROOT));
+      }
+    }
+    return columns;
   }
 
   private SqlNodeList getPivotInClauseValueNodes(List<SqlNode> selectNodeList,
@@ -195,8 +350,11 @@ public class PivotRelToSqlUtil {
     String column = new ArrayList<>(columnName).get(0);
     SqlNode tempNode = column.equals("*") ? SqlIdentifier.STAR
         : new SqlIdentifier(new ArrayList<>(columnName).get(0), pos);
+    AggregateCall firstAggCall = e.getAggCallList().get(0);
     SqlNode aggFunctionNode =
-        e.getAggCallList().get(0).getAggregation().createCall(pos, tempNode);
+        firstAggCall.getAggregation().createCall(
+            firstAggCall.isDistinct() ? SqlSelectKeyword.DISTINCT.symbol(pos) : null,
+            pos, tempNode);
     aggArgList.add(aggFunctionNode);
     return new SqlNodeList(aggArgList, pos);
   }
