@@ -56,7 +56,8 @@ class SqlTypeFactoryTest {
         is(ImmutableList.of(SqlTypeName.GEOGRAPHY)));
     assertTrue(SqlTypeFamily.GEOGRAPHY.contains(geography));
     assertTrue(SqlTypeFamily.GEOGRAPHY.contains(nullableGeography));
-    assertFalse(SqlTypeFamily.GEOGRAPHY.contains(
+    assertFalse(
+        SqlTypeFamily.GEOGRAPHY.contains(
         f.typeFactory.createSqlType(SqlTypeName.GEOMETRY)));
     assertFalse(SqlTypeFamily.GEOGRAPHY.contains(f.sqlVarchar));
   }
