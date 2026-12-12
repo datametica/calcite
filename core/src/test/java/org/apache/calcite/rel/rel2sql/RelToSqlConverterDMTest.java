@@ -16365,4 +16365,32 @@ class RelToSqlConverterDMTest {
     assertThat(sqlNodes, hasSize(1));
     assertThat(((SqlWithItem) sqlNodes.get(0)).name.toString(), is("R"));
   }
+
+  @Test void testJsonStripNullsFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode jsonStripNulls =
+        builder.scan("EMP").call(SqlLibraryOperators.JSON_STRIP_NULLS,
+            builder.field("ENAME"));
+    final RelNode root = builder
+        .project(builder.alias(jsonStripNulls, "stripped_json"))
+        .build();
+
+    final String expectedBigQuery = "SELECT JSON_STRIP_NULLS(ENAME) AS stripped_json\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
+  }
+
+  @Test void testForJsonPathFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode forJsonPath =
+        builder.scan("EMP").call(SqlLibraryOperators.FOR_JSON_PATH,
+            builder.field("ENAME"), builder.literal(true));
+    final RelNode root = builder
+        .project(builder.alias(forJsonPath, "json_path"))
+        .build();
+
+    final String expectedMssql = "SELECT FOR_JSON_PATH([ENAME], TRUE) AS [json_path]\n"
+        + "FROM [scott].[EMP]";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMssql));
+  }
 }
