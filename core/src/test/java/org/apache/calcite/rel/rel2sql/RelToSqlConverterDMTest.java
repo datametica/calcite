@@ -118,8 +118,10 @@ import org.apache.calcite.sql.type.BasicSqlTypeWithFormat;
 import org.apache.calcite.sql.type.MapSqlType;
 import org.apache.calcite.sql.type.OperandTypes;
 import org.apache.calcite.sql.type.ReturnTypes;
+import org.apache.calcite.sql.type.SqlTypeAssignmentRule;
 import org.apache.calcite.sql.type.SqlTypeFactoryImpl;
 import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.sql.util.SqlOperatorTables;
 import org.apache.calcite.sql.validate.SqlConformance;
 import org.apache.calcite.sql2rel.RelDecorrelator;
@@ -16416,5 +16418,24 @@ class RelToSqlConverterDMTest {
         + "\nWHERE (1, 2) > ALL (SELECT \"EMPNO\", \"JOB\""
         + "\nFROM \"scott\".\"EMP\")";
     assertThat(toSql(root, DatabaseProduct.CALCITE.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test void testJsonTypeAssignmentRule() {
+    final SqlTypeAssignmentRule assignmentRule = SqlTypeAssignmentRule.instance();
+
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.JSON), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.VARCHAR), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.CHAR), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.INTEGER), is(false));
+
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RelDataType jsonType =
+        typeFactory.createSqlType(SqlTypeName.JSON);
+    final RelDataType intType =
+        typeFactory.createSqlType(SqlTypeName.INTEGER);
+
+    assertThat(SqlTypeUtil.canAssignFrom(jsonType, jsonType), is(true));
+    assertThat(SqlTypeUtil.canAssignFrom(jsonType, intType), is(false));
   }
 }
