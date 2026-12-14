@@ -995,7 +995,8 @@ public class RelDecorrelator implements ReflectiveVisitor {
     }
 
     RelNode newProject = relBuilder.push(frame.r)
-        .projectNamed(projects.leftList(), projects.rightList(), true)
+        .projectNamed(projects.leftList(), projects.rightList(), true,
+            rel.getVariablesSet())
         .build();
 
     if (CTERelToSqlUtil.isCTEScopeOrDefinitionTrait(rel.getTraitSet())) {

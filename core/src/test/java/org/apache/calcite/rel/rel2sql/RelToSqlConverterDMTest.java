@@ -211,8 +211,10 @@ import static org.apache.calcite.test.Matchers.isLinux;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
+import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.core.IsInstanceOf.instanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16364,6 +16366,38 @@ class RelToSqlConverterDMTest {
     CTERelToSqlUtil.fetchSqlWithItems(sqlWith, sqlNodes);
     assertThat(sqlNodes, hasSize(1));
     assertThat(((SqlWithItem) sqlNodes.get(0)).name.toString(), is("R"));
+  }
+
+  @Test void testDecorrelateRelProjectPreservesVariablesSet() {
+    final RelBuilder builder = RelBuilder.create(RelBuilderTest.config().build());
+    final RexBuilder rexBuilder = builder.getRexBuilder();
+
+    final RelNode input = builder.scan("EMP")
+        .project(builder.field("DEPTNO"), builder.field("ENAME"))
+        .build();
+
+    final CorrelationId cor2 = builder.getCluster().createCorrel();
+    final RexNode cor2Var = rexBuilder.makeCorrel(input.getRowType(), cor2);
+    final RelNode scalarSubQuery = builder
+        .scan("EMP")
+        .filter(
+            builder.equals(
+                builder.field("DEPTNO"),
+                rexBuilder.makeFieldAccess(cor2Var, 0)))
+        .aggregate(builder.groupKey(), builder.count(false, "CNT"))
+        .build();
+
+    final LogicalProject projectWithCorVar = (LogicalProject) builder
+        .push(input)
+        .projectNamed(
+            ImmutableList.of(builder.field(0), builder.field(1), RexSubQuery.scalar(scalarSubQuery)),
+            ImmutableList.of("DEPTNO", "ENAME", "CNT"),
+            true,
+            ImmutableSet.of(cor2))
+        .build();
+    final RelNode decorrelated = RelDecorrelator.decorrelateQuery(projectWithCorVar, true);
+    assertThat(decorrelated, instanceOf(Project.class));
+    assertThat(((Project) decorrelated).getVariablesSet(), hasItem(cor2));
   }
 
   @Test public void testForAllOperator() {
