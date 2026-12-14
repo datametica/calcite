@@ -416,6 +416,13 @@ public abstract class SqlLibraryOperators {
           STRING_STRING,
           SqlFunctionCategory.STRING);
 
+  public static final SqlFunction QUOTENAME =
+      new SqlFunction("QUOTENAME",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.VARCHAR_2000_NULLABLE,
+          null,
+          OperandTypes.or(OperandTypes.STRING_STRING, OperandTypes.STRING_STRING_STRING),
+          SqlFunctionCategory.STRING);
 
   /** The "LENGTH(string)" function. */
   @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE, SPARK})
