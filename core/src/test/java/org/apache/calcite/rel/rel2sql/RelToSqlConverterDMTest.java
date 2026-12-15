@@ -41,9 +41,11 @@ import org.apache.calcite.plan.hep.HepProgramBuilder;
 import org.apache.calcite.rel.RelCollation;
 import org.apache.calcite.rel.RelCollations;
 import org.apache.calcite.rel.RelFieldCollation;
+import org.apache.calcite.rel.RelHomogeneousShuttle;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.AggregateCall;
 import org.apache.calcite.rel.core.CorrelationId;
+import org.apache.calcite.rel.core.Filter;
 import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.logical.LogicalAggregate;
@@ -70,7 +72,9 @@ import org.apache.calcite.rel.type.RelDataTypeFieldImpl;
 import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.rel.type.RelRecordType;
 import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexCorrelVariable;
+import org.apache.calcite.rex.RexFieldAccess;
 import org.apache.calcite.rex.RexFieldCollation;
 import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexLiteral;
@@ -16398,6 +16402,79 @@ class RelToSqlConverterDMTest {
     final RelNode decorrelated = RelDecorrelator.decorrelateQuery(projectWithCorVar, true);
     assertThat(decorrelated, instanceOf(Project.class));
     assertThat(((Project) decorrelated).getVariablesSet(), hasItem(cor2));
+  }
+
+  /** When the input of a Project that defines a correlation variable is
+   * rewritten by the decorrelator, references to that variable inside the
+   * Project's sub-queries must be re-typed to the new input's row type. */
+  @Test void testDecorrelateRelProjectRemapsVariablesSetToNewInput() {
+    final RelBuilder builder = RelBuilder.create(RelBuilderTest.config().build());
+    final RexBuilder rexBuilder = builder.getRexBuilder();
+
+    final RelNode dept = builder.scan("DEPT").build();
+    final CorrelationId cor0 = builder.getCluster().createCorrel();
+    final RexNode cor0Var = rexBuilder.makeCorrel(dept.getRowType(), cor0);
+
+    // Correlated input; once decorrelated it carries an extra column for
+    // $cor0.DEPTNO, so its row type differs from the original [ENAME, SAL].
+    final RelNode input = builder.scan("EMP")
+        .filter(
+            builder.equals(builder.field("DEPTNO"),
+                rexBuilder.makeFieldAccess(cor0Var, "DEPTNO", false)))
+        .project(builder.field("ENAME"), builder.field("SAL"))
+        .build();
+
+    final CorrelationId cor2 = builder.getCluster().createCorrel();
+    final RexNode cor2Var = rexBuilder.makeCorrel(input.getRowType(), cor2);
+    final RelNode scalarSubQuery = builder.scan("EMP")
+        .filter(
+            builder.greaterThan(builder.field("SAL"),
+                rexBuilder.makeFieldAccess(cor2Var, 1)))
+        .aggregate(builder.groupKey(), builder.count(false, "CNT"))
+        .build();
+
+    final RelNode project = builder.push(input)
+        .projectNamed(
+            ImmutableList.of(builder.field(0), builder.field(1),
+                RexSubQuery.scalar(scalarSubQuery)),
+            ImmutableList.of("ENAME", "SAL", "CNT"),
+            true,
+            ImmutableSet.of(cor2))
+        .build();
+
+    final RelNode root = builder.push(dept)
+        .push(project)
+        .correlate(JoinRelType.LEFT, cor0, builder.field(2, 0, "DEPTNO"))
+        .build();
+
+    final RelNode decorrelated = RelDecorrelator.decorrelateQuery(root, true);
+
+    final List<Project> found = new ArrayList<>();
+    decorrelated.accept(new RelHomogeneousShuttle() {
+      @Override public RelNode visit(RelNode other) {
+        if (other instanceof Project
+            && ((Project) other).getVariablesSet().contains(cor2)) {
+          found.add((Project) other);
+        }
+        return super.visit(other);
+      }
+    });
+    assertThat(found, hasSize(1));
+    final Project newProject = found.get(0);
+    final RelDataType newInputType = newProject.getInput().getRowType();
+    assertThat(newInputType, not(is(input.getRowType())));
+
+    final RexSubQuery subQuery = (RexSubQuery) newProject.getProjects().get(2);
+    final Filter filter = (Filter) subQuery.rel.getInput(0);
+    final RexFieldAccess fieldAccess =
+        (RexFieldAccess) ((RexCall) filter.getCondition()).getOperands().get(1);
+    final RexCorrelVariable variable =
+        (RexCorrelVariable) fieldAccess.getReferenceExpr();
+    assertThat(variable.id, is(cor2));
+    assertThat(variable.getType(), is(newInputType));
+    assertThat(fieldAccess.getField().getName(), is("SAL"));
+    assertThat(newInputType.getFieldList()
+        .get(fieldAccess.getField().getIndex()).getName(), is("SAL"));
   }
 
   @Test public void testForAllOperator() {
