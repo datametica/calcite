@@ -5665,6 +5665,18 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedBqQuery));
   }
 
+  @Test public void testMssqlPrincipalFunctions() {
+    sql("select SUSER_NAME() as user_name")
+        .withMssql()
+        .ok("SELECT SUSER_NAME() AS [USER_NAME]");
+    sql("select SUSER_SID() as user_sid")
+        .withMssql()
+        .ok("SELECT SUSER_SID() AS [USER_SID]");
+    sql("select DATABASE_PRINCIPAL_ID() as principal_id")
+        .withMssql()
+        .ok("SELECT DATABASE_PRINCIPAL_ID() AS [PRINCIPAL_ID]");
+  }
+
 
   @Test public void testCurrentUserWithAlias() {
     String query = "select CURRENT_USER myuser from \"product\" where \"product_id\" = 1";
