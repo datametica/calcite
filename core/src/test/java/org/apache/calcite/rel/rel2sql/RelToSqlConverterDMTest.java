@@ -122,8 +122,10 @@ import org.apache.calcite.sql.type.BasicSqlTypeWithFormat;
 import org.apache.calcite.sql.type.MapSqlType;
 import org.apache.calcite.sql.type.OperandTypes;
 import org.apache.calcite.sql.type.ReturnTypes;
+import org.apache.calcite.sql.type.SqlTypeAssignmentRule;
 import org.apache.calcite.sql.type.SqlTypeFactoryImpl;
 import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.sql.util.SqlOperatorTables;
 import org.apache.calcite.sql.validate.SqlConformance;
 import org.apache.calcite.sql2rel.RelDecorrelator;
@@ -16477,6 +16479,34 @@ class RelToSqlConverterDMTest {
         .get(fieldAccess.getField().getIndex()).getName(), is("SAL"));
   }
 
+  @Test void testJsonStripNullsFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode jsonStripNulls =
+        builder.scan("EMP").call(SqlLibraryOperators.JSON_STRIP_NULLS,
+            builder.field("ENAME"));
+    final RelNode root = builder
+        .project(builder.alias(jsonStripNulls, "stripped_json"))
+        .build();
+
+    final String expectedBigQuery = "SELECT JSON_STRIP_NULLS(ENAME) AS stripped_json\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
+  }
+
+  @Test void testForJsonPathFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode forJsonPath =
+        builder.scan("EMP").call(SqlLibraryOperators.FOR_JSON_PATH,
+            builder.field("ENAME"), builder.literal(true));
+    final RelNode root = builder
+        .project(builder.alias(forJsonPath, "json_path"))
+        .build();
+
+    final String expectedMssql = "SELECT FOR_JSON_PATH([ENAME], TRUE) AS [json_path]\n"
+        + "FROM [scott].[EMP]";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMssql));
+  }
+
   @Test public void testForAllOperator() {
     final RelBuilder builder = relBuilder();
     final RelNode subQuery = builder
@@ -16499,5 +16529,24 @@ class RelToSqlConverterDMTest {
         + "\nWHERE (1, 2) > ALL (SELECT \"EMPNO\", \"JOB\""
         + "\nFROM \"scott\".\"EMP\")";
     assertThat(toSql(root, DatabaseProduct.CALCITE.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test void testJsonTypeAssignmentRule() {
+    final SqlTypeAssignmentRule assignmentRule = SqlTypeAssignmentRule.instance();
+
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.JSON), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.VARCHAR), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.CHAR), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.INTEGER), is(false));
+
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RelDataType jsonType =
+        typeFactory.createSqlType(SqlTypeName.JSON);
+    final RelDataType intType =
+        typeFactory.createSqlType(SqlTypeName.INTEGER);
+
+    assertThat(SqlTypeUtil.canAssignFrom(jsonType, jsonType), is(true));
+    assertThat(SqlTypeUtil.canAssignFrom(jsonType, intType), is(false));
   }
 }

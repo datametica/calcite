@@ -213,6 +213,13 @@ public class SqlTypeAssignmentRule implements SqlTypeMappingRule {
     rule.add(SqlTypeName.TIMESTAMP);
     rules.add(SqlTypeName.ANY, rule);
 
+    // JSON is assignable from ...
+    rule.clear();
+    rule.add(SqlTypeName.JSON);
+    rule.add(SqlTypeName.CHAR);
+    rule.add(SqlTypeName.VARCHAR);
+    rules.add(SqlTypeName.JSON, rule);
+
     INSTANCE = new SqlTypeAssignmentRule(rules.map);
   }
 
