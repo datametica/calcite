@@ -14967,6 +14967,20 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testAtErrorFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode atError =
+        builder.call(SqlLibraryOperators.AT_ERROR);
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(atError, "atError"))
+        .build();
+    final String expectedSql = "SELECT @@ERROR AS [atError]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testMsSqlFormatFunction() {
     final RelBuilder builder = relBuilder();
     final RexNode formatIntegerPaddingRexNode =
