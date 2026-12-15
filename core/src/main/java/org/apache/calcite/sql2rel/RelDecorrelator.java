@@ -994,8 +994,26 @@ public class RelDecorrelator implements ReflectiveVisitor {
       newPos++;
     }
 
+    // If this Project defines correlation variables (referenced from
+    // sub-queries in its expressions), those references were typed against
+    // the old input. The decorrelated input (frame.r) may have a different
+    // row type, with columns at other positions and with other names, so
+    // re-point them at the new input.
+    final Set<CorrelationId> variablesSet = rel.getVariablesSet();
+    if (!variablesSet.isEmpty()
+        && !oldInput.getRowType().equals(frame.r.getRowType())) {
+      final CorrelationVariableRemapper remapper =
+          new CorrelationVariableRemapper(relBuilder.getRexBuilder(),
+              variablesSet, frame.r.getRowType(), frame.oldToNewOutputs);
+      for (int i = 0; i < projects.size(); i++) {
+        projects.set(i, projects.left(i).accept(remapper.rexShuttle),
+            projects.right(i));
+      }
+    }
+
     RelNode newProject = relBuilder.push(frame.r)
-        .projectNamed(projects.leftList(), projects.rightList(), true)
+        .projectNamed(projects.leftList(), projects.rightList(), true,
+            variablesSet)
         .build();
 
     if (CTERelToSqlUtil.isCTEScopeOrDefinitionTrait(rel.getTraitSet())) {
@@ -2133,6 +2151,66 @@ public class RelDecorrelator implements ReflectiveVisitor {
         return inputRef; // re-use old object, to prevent needless expr cloning
       }
       return ref;
+    }
+  }
+
+  /** Shuttle that re-points references to a set of correlation variables
+   * at a new row type.
+   *
+   * <p>Used when a relational expression that defines correlation variables
+   * (via {@link RelNode#getVariablesSet()}) has its input replaced by a
+   * decorrelated input whose row type differs from the original one. Each
+   * {@link RexCorrelVariable} is re-typed to the new row type and each
+   * {@link RexFieldAccess} on it is re-mapped to the field's new position.
+   * Sub-queries are traversed recursively. */
+  private static class CorrelationVariableRemapper
+      extends RelHomogeneousShuttle {
+    final RexShuttle rexShuttle;
+
+    CorrelationVariableRemapper(RexBuilder rexBuilder,
+        Set<CorrelationId> correlationIds, RelDataType newRowType,
+        Map<Integer, Integer> oldToNewOutputs) {
+      final RelHomogeneousShuttle relShuttle = this;
+      this.rexShuttle = new RexShuttle() {
+        @Override public RexNode visitFieldAccess(RexFieldAccess fieldAccess) {
+          final RexNode ref = fieldAccess.getReferenceExpr();
+          if (ref instanceof RexCorrelVariable
+              && correlationIds.contains(((RexCorrelVariable) ref).id)) {
+            final CorrelationId id = ((RexCorrelVariable) ref).id;
+            final int oldIndex = fieldAccess.getField().getIndex();
+            final Integer newIndex = oldToNewOutputs.get(oldIndex);
+            if (newIndex == null) {
+              throw new AssertionError("field " + oldIndex
+                  + " of correlation variable " + id
+                  + " is not available in the decorrelated input "
+                  + newRowType);
+            }
+            return rexBuilder.makeFieldAccess(
+                rexBuilder.makeCorrel(newRowType, id), newIndex);
+          }
+          return super.visitFieldAccess(fieldAccess);
+        }
+
+        @Override public RexNode visitCorrelVariable(
+            RexCorrelVariable variable) {
+          if (correlationIds.contains(variable.id)) {
+            return rexBuilder.makeCorrel(newRowType, variable.id);
+          }
+          return variable;
+        }
+
+        @Override public RexNode visitSubQuery(RexSubQuery subQuery) {
+          final RelNode r = subQuery.rel.accept(relShuttle);
+          if (r != subQuery.rel) {
+            subQuery = subQuery.clone(r);
+          }
+          return super.visitSubQuery(subQuery);
+        }
+      };
+    }
+
+    @Override public RelNode visit(RelNode other) {
+      return super.visit(other).accept(rexShuttle);
     }
   }
 

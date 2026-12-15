@@ -4404,6 +4404,22 @@ public abstract class SqlLibraryOperators {
            ReturnTypes.INTEGER, null,
            OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
 
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction SUSER_NAME =
+      SqlBasicFunction.create("SUSER_NAME", ReturnTypes.VARCHAR_2000,
+          OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction SUSER_SID =
+      SqlBasicFunction.create("SUSER_SID",
+          ReturnTypes.explicit(SqlTypeName.VARBINARY),
+          OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction DATABASE_PRINCIPAL_ID =
+      SqlBasicFunction.create("DATABASE_PRINCIPAL_ID", ReturnTypes.INTEGER,
+          OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {BIG_QUERY})
   public static final SqlFunction GENERATE_ERROR_LINE =
       SqlBasicFunction
