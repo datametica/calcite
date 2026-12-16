@@ -16660,8 +16660,8 @@ class RelToSqlConverterDMTest {
   @Test void testPivotForColumnConcatenatedWithFunctionCall() {
     final RelBuilder builder = snowflakePivotRelBuilder();
     builder.scan("employee");
-    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"),
-        builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name")));
+    final RexNode upperName = builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name"));
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"), upperName);
     final RelNode root =
         snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
             ImmutableList.of());
@@ -16678,9 +16678,8 @@ class RelToSqlConverterDMTest {
   @Test void testPivotForColumnFunctionCallConcatenatedWithColumn() {
     final RelBuilder builder = snowflakePivotRelBuilder();
     builder.scan("employee");
-    final RexNode axis = concatAsVarchar(builder,
-        builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name")),
-        builder.field("department_id"));
+    final RexNode upperName = builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name"));
+    final RexNode axis = concatAsVarchar(builder, upperName, builder.field("department_id"));
     final RelNode root =
         snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
             ImmutableList.of());
@@ -16698,8 +16697,8 @@ class RelToSqlConverterDMTest {
   @Test void testPivotForColumnConcatenatedWithLiteral() {
     final RelBuilder builder = snowflakePivotRelBuilder();
     builder.scan("employee");
-    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"),
-        builder.literal("x"));
+    final RexNode axis =
+        concatAsVarchar(builder, builder.field("department_id"), builder.literal("x"));
     final RelNode root =
         snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
             ImmutableList.of());
