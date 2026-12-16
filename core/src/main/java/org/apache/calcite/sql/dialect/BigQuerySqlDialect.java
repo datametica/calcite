@@ -1826,14 +1826,8 @@ public class BigQuerySqlDialect extends SqlDialect {
       writer.literal("@@error.message");
       break;
     case "ST_DISTANCE__UDF":
-      unparseStDistance(writer, call);
-      break;
     case "ST_DISTANCE":
-      if (call.getOperator() == SqlLibraryOperators.BIG_QUERY_ST_DISTANCE) {
-        call.getOperator().unparse(writer, call, leftPrec, rightPrec);
-      } else {
-        unparseStDistance(writer, call);
-      }
+      unparseStDistance(writer, call);
       break;
     case "ST_POINT":
       unparseStPoint(writer, call, leftPrec, rightPrec);

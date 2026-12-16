@@ -15150,25 +15150,6 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.REDSHIFT.getDialect()), isLinux(expectedRedshiftSql));
   }
 
-  @Test public void testSTDistanceFunctionBigQuery() {
-    final RelBuilder builder = relBuilder();
-    final RexNode geoCall1 =
-        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
-            builder.literal("POINT(-122.34900 47.65100)"));
-    final RexNode geoCall2 =
-        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
-            builder.literal("POINT(-73.9847 40.7484)"));
-    final RexNode stDistanceCall =
-        builder.call(SqlLibraryOperators.BIG_QUERY_ST_DISTANCE, geoCall1, geoCall2);
-    final RelNode root = builder.scan("EMP")
-        .project(builder.alias(stDistanceCall, "distance")).build();
-
-    final String expectedSql = "SELECT ST_DISTANCE(ST_GEOGFROMTEXT('POINT(-122.34900 47.65100)'),"
-        + " ST_GEOGFROMTEXT('POINT(-73.9847 40.7484)')) AS distance\nFROM scott.EMP";
-
-    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
-  }
-
   @Test public void testSTDistanceFunctionWithUseSpheroidBigQuery() {
     final RelBuilder builder = relBuilder();
     final RexNode geoCall1 =
