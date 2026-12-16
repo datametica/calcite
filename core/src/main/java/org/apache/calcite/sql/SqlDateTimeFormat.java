@@ -26,6 +26,7 @@ import java.util.Set;
 public enum SqlDateTimeFormat {
 
   DAYOFMONTH("DD"),
+  DAYOFMONTH_SPACE_PADDED("SDD"),
   DAYOFYEAR("DDD"),
   NUMERICMONTH("MM"),
   ABBREVIATEDMONTH("MMM"),
