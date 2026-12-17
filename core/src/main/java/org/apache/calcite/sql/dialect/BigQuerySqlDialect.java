@@ -1823,6 +1823,11 @@ public class BigQuerySqlDialect extends SqlDialect {
     case "GENERATE_SQLERRM":
       writer.literal("@@error.message");
       break;
+    case "@@row_count":
+    case "@@session_id":
+    case "@@script.job_id":
+      writer.literal(call.getOperator().getName());
+      break;
     case "ST_DISTANCE__UDF":
     case "ST_DISTANCE":
       unparseStDistance(writer, call);
