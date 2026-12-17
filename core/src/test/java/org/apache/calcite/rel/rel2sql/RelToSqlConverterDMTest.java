@@ -10357,7 +10357,7 @@ class RelToSqlConverterDMTest {
     final String expectedBigQuery = "SELECT FORMAT_DATETIME('%b %e %Y %l:%M%p', "
         + "CURRENT_DATETIME()) AS default_style\n"
         + "FROM scott.EMP";
-    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));;
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
   }
 
   @Test public void testIsoFormats() {
