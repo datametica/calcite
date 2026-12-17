@@ -389,6 +389,24 @@ public abstract class SqlLibraryOperators {
           OperandTypes.VARIADIC,
           SqlFunctionCategory.STRING);
 
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction JSON_STRIP_NULLS =
+      new SqlFunction("JSON_STRIP_NULLS",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.explicit(SqlTypeName.JSON),
+          null,
+          OperandTypes.family(SqlTypeFamily.ANY),
+          SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction FOR_JSON_PATH =
+      new SqlFunction("FOR_JSON_PATH",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.VARCHAR_NULLABLE,
+          null,
+          OperandTypes.family(SqlTypeFamily.ANY, SqlTypeFamily.BOOLEAN),
+          SqlFunctionCategory.STRING);
+
   @LibraryOperator(libraries = {MSSQL})
   public static final SqlFunction MSSQL_VALUE =
       new SqlFunction("MSSQL_VALUE",
@@ -398,6 +416,14 @@ public abstract class SqlLibraryOperators {
           STRING_STRING,
           SqlFunctionCategory.STRING);
 
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction QUOTENAME =
+      new SqlFunction("QUOTENAME",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.VARCHAR_2000_NULLABLE,
+          null,
+          OperandTypes.or(OperandTypes.STRING_STRING, OperandTypes.STRING_STRING_STRING),
+          SqlFunctionCategory.STRING);
 
   /** The "LENGTH(string)" function. */
   @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE, SPARK})
@@ -4487,6 +4513,22 @@ public abstract class SqlLibraryOperators {
        new SqlFunction("ERROR_NUMBER", SqlKind.OTHER_FUNCTION,
            ReturnTypes.INTEGER, null,
            OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction SUSER_NAME =
+      SqlBasicFunction.create("SUSER_NAME", ReturnTypes.VARCHAR_2000,
+          OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction SUSER_SID =
+      SqlBasicFunction.create("SUSER_SID",
+          ReturnTypes.explicit(SqlTypeName.VARBINARY),
+          OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction DATABASE_PRINCIPAL_ID =
+      SqlBasicFunction.create("DATABASE_PRINCIPAL_ID", ReturnTypes.INTEGER,
+          OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
 
   @LibraryOperator(libraries = {BIG_QUERY})
   public static final SqlFunction GENERATE_ERROR_LINE =

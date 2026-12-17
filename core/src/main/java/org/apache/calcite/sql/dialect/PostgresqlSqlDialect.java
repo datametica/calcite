@@ -331,9 +331,11 @@ public class PostgresqlSqlDialect extends SqlDialect {
 
   private void unparseBitwiseAnd(SqlWriter writer, SqlCall call,
       int leftPrec, int rightPrec) {
+    final SqlWriter.Frame frame = writer.startList(SqlWriter.FrameTypeEnum.SIMPLE);
     call.operand(0).unparse(writer, leftPrec, rightPrec);
     writer.sep("&");
     call.operand(1).unparse(writer, leftPrec, rightPrec);
+    writer.endList(frame);
   }
 
   private void unparseSequenceOperators(SqlWriter writer, SqlCall call,
