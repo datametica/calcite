@@ -10339,6 +10339,27 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.SPARK.getDialect()), isLinux(expectedSparkQuery));
   }
 
+  @Test public void testFormatDatetimeWithSpacePaddedDayAndHour() {
+    final RelBuilder builder = relBuilder();
+    final String format = SqlDateTimeFormat.ABBREVIATED_MONTH.value + " "
+        + SqlDateTimeFormat.DAYOFMONTH_SPACE_PADDED.value + " "
+        + SqlDateTimeFormat.FOURDIGITYEAR.value + " "
+        + SqlDateTimeFormat.HOUR_OF_DAY_12.value + ":"
+        + SqlDateTimeFormat.MINUTE.value + "@"
+        + SqlDateTimeFormat.AMPM.value;
+    final RexNode formatNode =
+        builder.call(SqlLibraryOperators.FORMAT_DATETIME, builder.literal(format),
+            builder.call(SqlStdOperatorTable.CURRENT_TIMESTAMP));
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(formatNode, "default_style"))
+        .build();
+    final String expectedBigQuery = "SELECT FORMAT_DATETIME('%b %e %Y %l:%M%p', "
+        + "CURRENT_DATETIME()) AS default_style\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
+  }
+
   @Test public void testIsoFormats() {
     final RelBuilder builder = relBuilder();
 

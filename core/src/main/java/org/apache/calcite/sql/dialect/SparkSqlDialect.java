@@ -105,6 +105,7 @@ import static  org.apache.calcite.sql.SqlDateTimeFormat.AMPM;
 import static  org.apache.calcite.sql.SqlDateTimeFormat.ANTE_MERIDIAN_INDICATOR;
 import static  org.apache.calcite.sql.SqlDateTimeFormat.ANTE_MERIDIAN_INDICATOR_WITH_DOT;
 import static  org.apache.calcite.sql.SqlDateTimeFormat.DAYOFMONTH;
+import static  org.apache.calcite.sql.SqlDateTimeFormat.DAYOFMONTH_SPACE_PADDED;
 import static  org.apache.calcite.sql.SqlDateTimeFormat.DAYOFWEEK;
 import static  org.apache.calcite.sql.SqlDateTimeFormat.DAYOFYEAR;
 import static  org.apache.calcite.sql.SqlDateTimeFormat.DDMMYY;
@@ -172,6 +173,7 @@ public class SparkSqlDialect extends SqlDialect {
   private static final Map<SqlDateTimeFormat, String> DATE_TIME_FORMAT_MAP =
       new HashMap<SqlDateTimeFormat, String>() {{
         put(DAYOFMONTH, "dd");
+        put(DAYOFMONTH_SPACE_PADDED, "dd");
         put(DAYOFYEAR, "DDD");
         put(NUMERICMONTH, "MM");
         put(ABBREVIATEDMONTH, "MMM");
