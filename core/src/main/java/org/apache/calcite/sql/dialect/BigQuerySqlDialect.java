@@ -429,6 +429,11 @@ public class BigQuerySqlDialect extends SqlDialect {
     return false;
   }
 
+  /** BigQuery names a PIVOT column {@code <aggregate alias>_<value alias>}. */
+  @Override public String getPivotColumnName(String valueAlias, String aggregateAlias) {
+    return aggregateAlias + "_" + valueAlias;
+  }
+
   @Override public SqlParser.Config configureParser(
       SqlParser.Config configBuilder) {
     return super.configureParser(configBuilder)
