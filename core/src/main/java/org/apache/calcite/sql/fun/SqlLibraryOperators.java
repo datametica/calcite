@@ -416,6 +416,7 @@ public abstract class SqlLibraryOperators {
           STRING_STRING,
           SqlFunctionCategory.STRING);
 
+  @LibraryOperator(libraries = {MSSQL})
   public static final SqlFunction QUOTENAME =
       new SqlFunction("QUOTENAME",
           SqlKind.OTHER_FUNCTION,
