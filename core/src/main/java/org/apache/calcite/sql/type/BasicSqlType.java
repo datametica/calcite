@@ -256,17 +256,21 @@ public class BasicSqlType extends AbstractSqlType {
   //   * A bare TIMESTAMP/TIME emitting the wrong fractional-seconds precision across dialects
   //     (e.g. a Snowflake TIMESTAMP wanting precision 6 rendered as TIMESTAMP(0) after collapsing
   //     onto a type system whose default is 0). [RAVEN-1798]
+  //   * A bare CLOB built under a type system with a large CLOB default (Teradata: 2097088000) reaching an
+  //     Oracle CLOB column: SUBSTR on the Oracle CLOB then casts it to VARCHAR(<that precision>), clamped to
+  //     VARCHAR(65535), instead of a bare VARCHAR.
   // Fold the RESOLVED precision (and, for DECIMAL, the max numeric precision) into equals()/hashCode() so
   // the interner keeps type-system-distinct instances separate. This deliberately does NOT touch
   // generateTypeString(): the rendered type digest (used in CAST/Rel output) stays byte-for-byte identical.
   //
   // SCOPE: unspecified-precision DECIMAL and the integer types (leastRestrictive integer width;
-  // NUMERIC vs BIGNUMERIC), plus the datetime types (fractional-seconds precision) added for RAVEN-1798.
+  // NUMERIC vs BIGNUMERIC), plus the datetime types (fractional-seconds precision) added for RAVEN-1798,
+  // plus CLOB (its length is read as a VARCHAR length when a CLOB is cast to text).
   // The precision != PRECISION_NOT_SPECIFIED guard above means types with an EXPLICIT precision
   // (TIMESTAMP(0), DECIMAL(10,2)) keep plain digest equality and are unaffected; only bare,
   // type-system-defaulted types are separated per type system.
   //
-  // CHARACTER/BINARY types are deliberately EXCLUDED. Their type-system default precision varies wildly
+  // The other CHARACTER/BINARY types are deliberately EXCLUDED. Their type-system default precision varies wildly
   // by dialect (e.g. Snowflake VARCHAR defaults to 16 MB) and is NOT meant to surface in emitted SQL: a
   // bare VARCHAR is expected to render as bare STRING, which today relies on the interner collapsing it
   // onto an unspecified-precision instance. Separating them per type system would leak the dialect
@@ -285,6 +289,7 @@ public class BasicSqlType extends AbstractSqlType {
     case TIME_WITH_LOCAL_TIME_ZONE:
     case TIMESTAMP:
     case TIMESTAMP_WITH_LOCAL_TIME_ZONE:
+    case CLOB:
       return true;
     default:
       return false;
