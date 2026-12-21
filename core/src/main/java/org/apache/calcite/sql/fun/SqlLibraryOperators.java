@@ -1192,6 +1192,19 @@ public abstract class SqlLibraryOperators {
           ReturnTypes.INTEGER_NULLABLE, OperandTypes.DATE,
           SqlFunctionCategory.TIMEDATE);
 
+  /** SQL Server full-text CONTAINS(column, searchCondition) predicate. */
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction MSSQL_CONTAINS =
+      SqlBasicFunction.create("CONTAINS", ReturnTypes.BOOLEAN_NULLABLE,
+          OperandTypes.STRING_STRING, SqlFunctionCategory.STRING);
+
+  /** BigQuery SEARCH(data, searchQuery) text predicate, distinct from range SEARCH. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction SEARCH =
+      SqlBasicFunction.create("SEARCH", ReturnTypes.BOOLEAN_NULLABLE,
+          OperandTypes.family(SqlTypeFamily.ANY, SqlTypeFamily.STRING),
+          SqlFunctionCategory.STRING);
+
   /** "CONTAINS_SUBSTR(expression, string[, json_scope &#61;&#62; json_scope_value ])"
    * function; returns whether string exists as substring in expression, with optional
    * json_scope argument. */
@@ -4859,18 +4872,6 @@ public abstract class SqlLibraryOperators {
           OperandTypes.GEOMETRY_GEOMETRY,
           SqlFunctionCategory.SYSTEM);
 
-  @LibraryOperator(libraries = {BIG_QUERY})
-  public static final SqlFunction BIG_QUERY_ST_DISTANCE =
-      new SqlFunction("ST_DISTANCE",
-          SqlKind.OTHER_FUNCTION,
-          ReturnTypes.DECIMAL_NULLABLE,
-          null,
-          OperandTypes.family(
-              ImmutableList.of(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.GEOGRAPHY,
-                  SqlTypeFamily.BOOLEAN),
-              number -> number == 2 || number == 3),
-          SqlFunctionCategory.SYSTEM);
-
   @LibraryOperator(libraries = {VERTICA})
   public static final SqlFunction TRUNC_VERTICA =
       new SqlFunction(
@@ -5013,6 +5014,22 @@ public abstract class SqlLibraryOperators {
           .create("SKEW", SqlKind.SKEW,
               ReturnTypes.DOUBLE_NULLABLE,
               OperandTypes.NUMERIC)
+          .withFunctionType(SqlFunctionCategory.NUMERIC);
+
+  @LibraryOperator(libraries = {SNOWFLAKE, TERADATA, ORACLE})
+  public static final SqlAggFunction REGR_R2 =
+      SqlBasicAggFunction
+          .create("REGR_R2", SqlKind.REGR_R2,
+              ReturnTypes.DOUBLE_NULLABLE,
+              OperandTypes.NUMERIC_NUMERIC)
+          .withFunctionType(SqlFunctionCategory.NUMERIC);
+
+  @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE, TERADATA, ORACLE})
+  public static final SqlAggFunction CORR =
+      SqlBasicAggFunction
+          .create("CORR", SqlKind.CORR,
+              ReturnTypes.DOUBLE_NULLABLE,
+              OperandTypes.NUMERIC_NUMERIC)
           .withFunctionType(SqlFunctionCategory.NUMERIC);
 
   @LibraryOperator(libraries = {SNOWFLAKE})

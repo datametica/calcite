@@ -22,6 +22,7 @@ import org.apache.calcite.rel.type.RelDataTypeFieldImpl;
 import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.rel.type.RelDataTypeSystemImpl;
 import org.apache.calcite.rel.type.RelRecordType;
+import org.apache.calcite.sql.SqlCollation;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
@@ -478,5 +479,47 @@ class SqlTypeFactoryTest {
       assertThat("large type system precision for " + typeName,
           large.getPrecision(), is(6));
     }
+  }
+
+  /** A bare CLOB takes its length from the attached type system, like the types in
+   * {@link #testInternerKeepsTypeSystemDistinctPrecision()}.
+   *
+   * <p>Teradata gives a bare CLOB the length 2097088000. Other type systems give it no length.
+   * Before this fix, a Teradata CLOB built first was reused for every later bare CLOB with the same
+   * digest. An Oracle CLOB then reported 2097088000, and its cast to text became VARCHAR(65535)
+   * instead of a bare VARCHAR. The check builds the CLOB the way a column is built: with a charset,
+   * a collation and a nullability. */
+  @Test void testInternerKeepsTypeSystemDistinctClobPrecision() {
+    final int teradataClobLength = 2097088000;
+    final RelDataTypeSystem teradataLike = new RelDataTypeSystemImpl() {
+      @Override public int getDefaultPrecision(SqlTypeName typeName) {
+        return typeName == SqlTypeName.CLOB
+            ? teradataClobLength
+            : super.getDefaultPrecision(typeName);
+      }
+    };
+    final SqlTypeFactoryImpl teradataFactory = new SqlTypeFactoryImpl(teradataLike);
+    final SqlTypeFactoryImpl defaultFactory = new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+
+    // The Teradata CLOB is built first and kept alive, so it is in the interner cache.
+    final RelDataType teradataClob = clobColumn(teradataFactory);
+    final RelDataType otherClob = clobColumn(defaultFactory);
+
+    assertThat(teradataClob.getPrecision(), is(teradataClobLength));
+    assertThat(otherClob.getPrecision(), is(RelDataType.PRECISION_NOT_SPECIFIED));
+    // The rendered type is the same for both: the fix changes only which instance is shared.
+    assertThat(otherClob.getFullTypeString(), is(teradataClob.getFullTypeString()));
+  }
+
+  private static RelDataType clobColumn(SqlTypeFactoryImpl factory) {
+    // Built directly with no length, as mig's DataTypeMapping does for a CLOB column.
+    // createSqlType(CLOB) would instead write the default length into the type, as CLOB(n).
+    final BasicSqlType bare =
+        new BasicSqlType(factory.getTypeSystem(), SqlTypeName.CLOB,
+            RelDataType.PRECISION_NOT_SPECIFIED);
+    final RelDataType clob =
+        factory.createTypeWithCharsetAndCollation(bare, factory.getDefaultCharset(),
+            SqlCollation.IMPLICIT);
+    return factory.createTypeWithNullability(clob, true);
   }
 }
