@@ -4910,6 +4910,35 @@ public class SqlOperatorTest {
         SqlLibrary.SPARK), consumer);
   }
 
+  @Test void testMssqlContainsFunc() {
+    final SqlOperatorFixture f = fixture().setFor(SqlLibraryOperators.MSSQL_CONTAINS)
+        .withLibrary(SqlLibrary.MSSQL);
+    f.checkType("\"CONTAINS\"('John Smith', 'John')", "BOOLEAN NOT NULL");
+    f.checkType("\"CONTAINS\"(cast(null as varchar(100)), 'John')", "BOOLEAN");
+    f.checkType("true or \"CONTAINS\"('John Smith', 'John')", "BOOLEAN NOT NULL");
+
+    f.checkQuery("select empno from emp where \"CONTAINS\"(ename, 'John')");
+    f.checkFails("^\"CONTAINS\"('John')^",
+        "Invalid number of arguments to function 'CONTAINS'. Was expecting 2 arguments", false);
+    f.checkFails("^\"CONTAINS\"('John Smith', 'John', 'English')^",
+        "Invalid number of arguments to function 'CONTAINS'. Was expecting 2 arguments", false);
+  }
+
+  @Test void testSearchFunc() {
+    final SqlOperatorFixture f = fixture().setFor(SqlLibraryOperators.SEARCH)
+        .withLibrary(SqlLibrary.BIG_QUERY);
+    f.checkType("\"SEARCH\"('John Smith', 'John')", "BOOLEAN NOT NULL");
+    f.checkType("\"SEARCH\"(cast(null as varchar(100)), 'John')", "BOOLEAN");
+    f.checkType("\"SEARCH\"(row('John', 'Smith'), 'John')", "BOOLEAN NOT NULL");
+    f.checkType("not \"SEARCH\"('John Smith', 'John')", "BOOLEAN NOT NULL");
+
+    f.checkQuery("select empno from emp where \"SEARCH\"(ename, 'John')");
+    f.checkFails("^\"SEARCH\"('John')^",
+        "Invalid number of arguments to function 'SEARCH'. Was expecting 2 arguments", false);
+    f.checkFails("^\"SEARCH\"('John Smith', 'John', 'extra')^",
+        "Invalid number of arguments to function 'SEARCH'. Was expecting 2 arguments", false);
+  }
+
   @Test void testRegexpContainsFunc() {
     final SqlOperatorFixture f = fixture().setFor(SqlLibraryOperators.REGEXP_CONTAINS)
         .withLibrary(SqlLibrary.BIG_QUERY);
