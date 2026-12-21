@@ -5141,6 +5141,39 @@ public abstract class SqlLibraryOperators {
           OperandTypes.GEOMETRY_GEOMETRY,
           SqlFunctionCategory.SYSTEM);
 
+  /** ST_EQUALS(g1, g2): true when the two geometries cover the same points. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction ST_EQUALS =
+      new SqlFunction(
+          "ST_EQUALS",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.BOOLEAN_NULLABLE,
+          null,
+          OperandTypes.GEOMETRY_GEOMETRY,
+          SqlFunctionCategory.SYSTEM);
+
+  /** ST_INTERSECTS(g1, g2): true when the two geometries share at least one point. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction ST_INTERSECTS =
+      new SqlFunction(
+          "ST_INTERSECTS",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.BOOLEAN_NULLABLE,
+          null,
+          OperandTypes.GEOMETRY_GEOMETRY,
+          SqlFunctionCategory.SYSTEM);
+
+  /** ST_BOUNDARY(g): the edge of a geometry, such as the ring of a polygon. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction ST_BOUNDARY =
+      new SqlFunction(
+          "ST_BOUNDARY",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.GEOMETRY.andThen(SqlTypeTransforms.TO_NULLABLE),
+          null,
+          OperandTypes.family(SqlTypeFamily.GEO),
+          SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {BIG_QUERY})
   public static final SqlFunction ST_GEOGPOINT =
       new SqlFunction(

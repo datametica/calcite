@@ -15888,6 +15888,67 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testSTEqualsFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode geoCall1 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POLYGON((1 1, 20 1, 10 20, 1 1))"));
+    final RexNode geoCall2 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POLYGON((20 1, 10 20, 1 1, 20 1))"));
+    final RexNode stEqualsCall =
+        builder.call(SqlLibraryOperators.ST_EQUALS, geoCall1, geoCall2);
+    final RelNode root = builder.scan("EMP")
+        .project(builder.alias(stEqualsCall, "is_stEquals")).build();
+
+    final String expectedSql = "SELECT ST_EQUALS("
+        + "ST_GEOGFROMTEXT('POLYGON((1 1, 20 1, 10 20, 1 1))'),"
+        + " ST_GEOGFROMTEXT('POLYGON((20 1, 10 20, 1 1, 20 1))')) AS is_stEquals\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testSTIntersectsFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode geoCall1 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POLYGON((1 1, 20 1, 10 20, 1 1))"));
+    final RexNode geoCall2 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POINT(10 1)"));
+    final RexNode stIntersectsCall =
+        builder.call(SqlLibraryOperators.ST_INTERSECTS, geoCall1, geoCall2);
+    final RelNode root = builder.scan("EMP")
+        .project(builder.alias(stIntersectsCall, "is_stIntersects")).build();
+
+    final String expectedSql = "SELECT ST_INTERSECTS("
+        + "ST_GEOGFROMTEXT('POLYGON((1 1, 20 1, 10 20, 1 1))'),"
+        + " ST_GEOGFROMTEXT('POINT(10 1)')) AS is_stIntersects\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testSTBoundaryFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode polygon =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POLYGON((1 1, 20 1, 10 20, 1 1))"));
+    final RexNode point =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POINT(10 1)"));
+    final RexNode touchesEdge =
+        builder.call(SqlLibraryOperators.ST_INTERSECTS, point,
+            builder.call(SqlLibraryOperators.ST_BOUNDARY, polygon));
+    final RelNode root = builder.scan("EMP")
+        .project(builder.alias(touchesEdge, "touches_edge")).build();
+
+    final String expectedSql = "SELECT ST_INTERSECTS(ST_GEOGFROMTEXT('POINT(10 1)'),"
+        + " ST_BOUNDARY(ST_GEOGFROMTEXT('POLYGON((1 1, 20 1, 10 20, 1 1))')))"
+        + " AS touches_edge\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testIntervalSecondDecimalValue() {
     final String query = "SELECT INTERVAL '25.500' SECOND interval_sec";
     final String expectedSql = "SELECT INTERVAL '25.5' SECOND AS INTERVAL_SEC";
