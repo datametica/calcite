@@ -4773,6 +4773,17 @@ public abstract class SqlLibraryOperators {
               OperandTypes.family(SqlTypeFamily.GEO)),
           SqlFunctionCategory.SYSTEM);
 
+  @LibraryOperator(libraries = {BIG_QUERY, MSSQL})
+  public static final SqlFunction ST_AREA =
+      new SqlFunction(
+          "ST_AREA",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DOUBLE_NULLABLE,
+          null,
+          OperandTypes.or(OperandTypes.family(SqlTypeFamily.GEOGRAPHY),
+              OperandTypes.family(SqlTypeFamily.GEO)),
+          SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE})
   public static final SqlFunction ST_GEOGFROMTEXT =
       new SqlFunction(

@@ -15709,6 +15709,23 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testSTAreaFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode polygon =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))"));
+    final RexNode stAreaCall =
+        builder.call(SqlLibraryOperators.ST_AREA, polygon);
+    final RelNode root = builder.scan("EMP")
+        .project(builder.alias(stAreaCall, "area")).build();
+
+    final String expectedSql = "SELECT ST_AREA(ST_GEOGFROMTEXT("
+        + "'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))')) AS area\n"
+        + "FROM   scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testIntervalSecondDecimalValue() {
     final String query = "SELECT INTERVAL '25.500' SECOND interval_sec";
     final String expectedSql = "SELECT INTERVAL '25.5' SECOND AS INTERVAL_SEC";
