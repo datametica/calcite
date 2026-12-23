@@ -25,6 +25,7 @@ import org.apache.calcite.plan.CTEScopeTrait;
 import org.apache.calcite.plan.CommentTrait;
 import org.apache.calcite.plan.GroupByWithQualifyHavingRankRelTrait;
 import org.apache.calcite.plan.MergeSortProjectTrait;
+import org.apache.calcite.plan.PivotRelTrait;
 import org.apache.calcite.plan.QualifyRelTrait;
 import org.apache.calcite.plan.QualifyRelTraitDef;
 import org.apache.calcite.plan.RelOptRule;
@@ -41,9 +42,11 @@ import org.apache.calcite.plan.hep.HepProgramBuilder;
 import org.apache.calcite.rel.RelCollation;
 import org.apache.calcite.rel.RelCollations;
 import org.apache.calcite.rel.RelFieldCollation;
+import org.apache.calcite.rel.RelHomogeneousShuttle;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.AggregateCall;
 import org.apache.calcite.rel.core.CorrelationId;
+import org.apache.calcite.rel.core.Filter;
 import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.logical.LogicalAggregate;
@@ -70,7 +73,9 @@ import org.apache.calcite.rel.type.RelDataTypeFieldImpl;
 import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.rel.type.RelRecordType;
 import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexCorrelVariable;
+import org.apache.calcite.rex.RexFieldAccess;
 import org.apache.calcite.rex.RexFieldCollation;
 import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexLiteral;
@@ -89,6 +94,7 @@ import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlSelect;
@@ -118,8 +124,10 @@ import org.apache.calcite.sql.type.BasicSqlTypeWithFormat;
 import org.apache.calcite.sql.type.MapSqlType;
 import org.apache.calcite.sql.type.OperandTypes;
 import org.apache.calcite.sql.type.ReturnTypes;
+import org.apache.calcite.sql.type.SqlTypeAssignmentRule;
 import org.apache.calcite.sql.type.SqlTypeFactoryImpl;
 import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.sql.util.SqlOperatorTables;
 import org.apache.calcite.sql.validate.SqlConformance;
 import org.apache.calcite.sql2rel.RelDecorrelator;
@@ -209,6 +217,8 @@ import static org.apache.calcite.sql.fun.SqlStdOperatorTable.REGEXP_SUBSTR;
 import static org.apache.calcite.test.Matchers.isLinux;
 
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.hasItem;
+import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -3642,6 +3652,21 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.SPARK.getDialect()), isLinux(expectedSpark));
   }
 
+  @Test public void testGetUtcDateFunctionRelToSql() {
+    final RelBuilder builder = relBuilder();
+    final RexNode getUtcDateRexNode = builder.call(SqlLibraryOperators.GETUTCDATE);
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(getUtcDateRexNode, "UTC_DATETIME"))
+        .build();
+    final String expectedMsSql = "SELECT GETUTCDATE() AS [UTC_DATETIME]\n"
+        + "FROM [scott].[EMP]";
+    final String expectedVertica = "SELECT GETUTCDATE() AS \"UTC_DATETIME\"\n"
+        + "FROM \"scott\".\"EMP\"";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSql));
+    assertThat(toSql(root, DatabaseProduct.VERTICA.getDialect()), isLinux(expectedVertica));
+  }
+
   @Test public void testConcatFunctionWithMultipleArgumentsRelToSql() {
     final RelBuilder builder = relBuilder();
     final RexNode concatRexNode =
@@ -5650,6 +5675,18 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedBqQuery));
   }
 
+  @Test public void testMssqlPrincipalFunctions() {
+    sql("select SUSER_NAME() as user_name")
+        .withMssql().withLibrary(SqlLibrary.MSSQL)
+        .ok("SELECT SUSER_NAME() AS [USER_NAME]");
+    sql("select SUSER_SID() as user_sid")
+        .withMssql().withLibrary(SqlLibrary.MSSQL)
+        .ok("SELECT SUSER_SID() AS [USER_SID]");
+    sql("select DATABASE_PRINCIPAL_ID() as principal_id")
+        .withMssql().withLibrary(SqlLibrary.MSSQL)
+        .ok("SELECT DATABASE_PRINCIPAL_ID() AS [PRINCIPAL_ID]");
+  }
+
 
   @Test public void testCurrentUserWithAlias() {
     String query = "select CURRENT_USER myuser from \"product\" where \"product_id\" = 1";
@@ -6897,6 +6934,79 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.SPARK.getDialect()), isLinux(expectedSpark));
   }
 
+  @Test public void testBitwiseOrUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.BITWISE_OR, DatabaseProduct.BIG_QUERY, "3", "6"),
+        is("(3 | 6)"));
+  }
+
+  @Test public void testBitwiseXorUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.BITWISE_XOR, DatabaseProduct.BIG_QUERY, "3", "6"),
+        is("(3 ^ 6)"));
+  }
+
+  @Test public void testInt2ShlUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.INT2SHL, DatabaseProduct.BIG_QUERY, "3", "1", "6"),
+        is("(3 & 6) << 1"));
+  }
+
+  @Test public void testInt2ShrUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.INT2SHR, DatabaseProduct.BIG_QUERY, "3", "1", "6"),
+        is("(3 & 6) >> 1"));
+  }
+
+  @Test public void testPostgresBitwiseAndUnparsesWithoutListFrame() {
+    assertThat(
+        unparseWithoutFrame(SqlLibraryOperators.BITWISE_AND, DatabaseProduct.POSTGRESQL, "3", "6"),
+        is("3 & 6"));
+  }
+
+  @Test public void testBitwiseOrWithScalarSubqueryOperandsUnparsesWithoutListFrame()
+      throws Exception {
+    final SqlNode left = SqlParser.create("SELECT MAX(a) FROM t").parseQuery();
+    final SqlNode right = SqlParser.create("SELECT COUNT(*) FROM u").parseQuery();
+    final String sql = SqlLibraryOperators.BITWISE_OR.createCall(SqlParserPos.ZERO, left, right)
+        .toSqlString(DatabaseProduct.BIG_QUERY.getDialect()).getSql();
+    assertThat(sql, isLinux("((SELECT MAX(A)\nFROM T) | (SELECT COUNT(*)\nFROM U))"));
+  }
+
+  @Test public void testBitwiseOrInBigQuerySelectList() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder.scan("EMP")
+        .project(
+            builder.alias(
+                builder.call(SqlLibraryOperators.BITWISE_OR, builder.field("EMPNO"),
+                    builder.literal(4)), "R"))
+        .build();
+    final String expectedBQ = "SELECT (EMPNO | 4) AS R\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBQ));
+  }
+
+  private static String unparseWithoutFrame(SqlFunction operator, DatabaseProduct product,
+      String... numbers) {
+    final SqlNode[] operands = new SqlNode[numbers.length];
+    for (int i = 0; i < numbers.length; i++) {
+      operands[i] = SqlLiteral.createExactNumeric(numbers[i], SqlParserPos.ZERO);
+    }
+    return operator.createCall(SqlParserPos.ZERO, operands)
+        .toSqlString(product.getDialect()).getSql();
+  }
+
+  @Test public void testPostgresBitwiseAndInFilter() {
+    final RelBuilder builder = relBuilder().scan("EMP");
+    final RexNode condition =
+        builder.call(SqlLibraryOperators.BITWISE_AND, builder.literal(3), builder.literal(6));
+    final RelNode root = relBuilder().scan("EMP").filter(condition).build();
+    final String expectedPostgres = "SELECT *\n"
+        + "FROM \"scott\".\"EMP\"\n"
+        + "WHERE 3 & 6";
+    assertThat(toSql(root, DatabaseProduct.POSTGRESQL.getDialect()), isLinux(expectedPostgres));
+  }
+
   @Test public void testCot() {
     final String query = "SELECT COT(0.12)";
 
@@ -8004,6 +8114,51 @@ class RelToSqlConverterDMTest {
         + "\nFROM scott.EMP";
 
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testSqlServerUsageCounterSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.CPU_BUSY), "cpuBusy"),
+            builder.alias(builder.call(SqlLibraryOperators.IO_BUSY), "ioBusy"),
+            builder.alias(builder.call(SqlLibraryOperators.TOTAL_READ), "totalRead"))
+        .build();
+    final String expectedSql = "SELECT @@CPU_BUSY AS [cpuBusy], @@IO_BUSY AS [ioBusy], "
+        + "@@TOTAL_READ AS [totalRead]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testBigQueryScriptSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.BQ_ROW_COUNT), "rowCount"),
+            builder.alias(builder.call(SqlLibraryOperators.SESSION_ID), "sessionId"),
+            builder.alias(builder.call(SqlLibraryOperators.SCRIPT_JOB_ID), "jobId"))
+        .build();
+    final String expectedSql = "SELECT @@row_count AS rowCount, @@session_id AS sessionId, "
+        + "@@script.job_id AS jobId"
+        + "\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testSqlServerSessionSystemVariables() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(builder.call(SqlLibraryOperators.SPID), "spid"),
+            builder.alias(builder.call(SqlLibraryOperators.PROCID), "procId"),
+            builder.alias(builder.call(SqlLibraryOperators.DATEFIRST), "dateFirst"))
+        .build();
+    final String expectedSql = "SELECT @@SPID AS [spid], @@PROCID AS [procId], "
+        + "@@DATEFIRST AS [dateFirst]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
   }
 
   @Test public void testBigQuerySha256Function() {
@@ -10302,6 +10457,27 @@ class RelToSqlConverterDMTest {
         + "DATE_FORMAT(CURRENT_TIMESTAMP, 'hh') hour\n"
         + "FROM scott.EMP";
     assertThat(toSql(root, DatabaseProduct.SPARK.getDialect()), isLinux(expectedSparkQuery));
+  }
+
+  @Test public void testFormatDatetimeWithSpacePaddedDayAndHour() {
+    final RelBuilder builder = relBuilder();
+    final String format = SqlDateTimeFormat.ABBREVIATED_MONTH.value + " "
+        + SqlDateTimeFormat.DAYOFMONTH_SPACE_PADDED.value + " "
+        + SqlDateTimeFormat.FOURDIGITYEAR.value + " "
+        + SqlDateTimeFormat.HOUR_OF_DAY_12.value + ":"
+        + SqlDateTimeFormat.MINUTE.value + "@"
+        + SqlDateTimeFormat.AMPM.value;
+    final RexNode formatNode =
+        builder.call(SqlLibraryOperators.FORMAT_DATETIME, builder.literal(format),
+            builder.call(SqlStdOperatorTable.CURRENT_TIMESTAMP));
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(formatNode, "default_style"))
+        .build();
+    final String expectedBigQuery = "SELECT FORMAT_DATETIME('%b %e %Y %l:%M%p', "
+        + "CURRENT_DATETIME()) AS default_style\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
   }
 
   @Test public void testIsoFormats() {
@@ -14937,6 +15113,35 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
   }
 
+  @Test public void testObjectIdFunctionWithObjectType() {
+    final RelBuilder builder = relBuilder();
+    final RexNode objectId =
+        builder.call(SqlLibraryOperators.OBJECT_ID, builder.literal("tempdb..#table1"),
+            builder.literal("U"));
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(objectId, "objectId"))
+        .build();
+    final String expectedSql = "SELECT OBJECT_ID('tempdb..#table1', 'U') AS [objectId]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testAtErrorFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode atError =
+        builder.call(SqlLibraryOperators.AT_ERROR);
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(atError, "atError"))
+        .build();
+    final String expectedSql = "SELECT @@ERROR AS [atError]"
+        + "\nFROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testMsSqlFormatFunction() {
     final RelBuilder builder = relBuilder();
     final RexNode formatIntegerPaddingRexNode =
@@ -15222,6 +15427,39 @@ class RelToSqlConverterDMTest {
         + "FROM \"scott\".\"EMP\"";
 
     assertThat(toSql(root, DatabaseProduct.SNOWFLAKE.getDialect()), isLinux(expectedSql));
+  }
+
+  /** Test case for the {@code REGR_R2} aggregate function (RSFB-5733). */
+  @Test public void testRegrR2AggFunction() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .aggregate(
+            builder.groupKey("DEPTNO"), builder.aggregateCall(SqlLibraryOperators.REGR_R2,
+            builder.field("SAL"), builder.field("EMPNO")).as("r2"))
+        .build();
+
+    final String expectedSql = "SELECT \"DEPTNO\", REGR_R2(\"SAL\", \"EMPNO\") AS \"r2\"\n"
+        + "FROM \"scott\".\"EMP\"\n"
+        + "GROUP BY \"DEPTNO\"";
+
+    assertThat(toSql(root, DatabaseProduct.SNOWFLAKE.getDialect()), isLinux(expectedSql));
+  }
+
+  /** Test case for the {@code CORR} aggregate function (RSFB-5733). */
+  @Test public void testCorrAggFunction() {
+    final RelBuilder builder = relBuilder();
+    final RelNode root = builder
+        .scan("EMP")
+        .aggregate(
+            builder.groupKey(), builder.aggregateCall(SqlLibraryOperators.CORR,
+            builder.field("SAL"), builder.field("EMPNO")).as("corr_sal_empno"))
+        .build();
+
+    final String expectedSql = "SELECT CORR(SAL, EMPNO) AS corr_sal_empno\n"
+        + "FROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 
   @Test public void testBoolOrAggFunction() {
@@ -15782,7 +16020,7 @@ class RelToSqlConverterDMTest {
 
     final String expectedSql = "SELECT ST_AREA(ST_GEOGFROMTEXT("
         + "'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))')) AS area\n"
-        + "FROM   scott.EMP";
+        + "FROM scott.EMP";
 
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
@@ -16412,5 +16650,360 @@ class RelToSqlConverterDMTest {
     CTERelToSqlUtil.fetchSqlWithItems(sqlWith, sqlNodes);
     assertThat(sqlNodes, hasSize(1));
     assertThat(((SqlWithItem) sqlNodes.get(0)).name.toString(), is("R"));
+  }
+
+  @Test void testDecorrelateRelProjectPreservesVariablesSet() {
+    final RelBuilder builder = RelBuilder.create(RelBuilderTest.config().build());
+    final RexBuilder rexBuilder = builder.getRexBuilder();
+
+    final RelNode input = builder.scan("EMP")
+        .project(builder.field("DEPTNO"), builder.field("ENAME"))
+        .build();
+
+    final CorrelationId cor2 = builder.getCluster().createCorrel();
+    final RexNode cor2Var = rexBuilder.makeCorrel(input.getRowType(), cor2);
+    final RelNode scalarSubQuery = builder
+        .scan("EMP")
+        .filter(
+            builder.equals(
+                builder.field("DEPTNO"),
+                rexBuilder.makeFieldAccess(cor2Var, 0)))
+        .aggregate(builder.groupKey(), builder.count(false, "CNT"))
+        .build();
+
+    final LogicalProject projectWithCorVar = (LogicalProject) builder
+        .push(input)
+        .projectNamed(
+            ImmutableList.of(builder.field(0), builder.field(1), RexSubQuery.scalar(scalarSubQuery)),
+            ImmutableList.of("DEPTNO", "ENAME", "CNT"),
+            true,
+            ImmutableSet.of(cor2))
+        .build();
+    final RelNode decorrelated = RelDecorrelator.decorrelateQuery(projectWithCorVar, true);
+    assertThat(decorrelated, instanceOf(Project.class));
+    assertThat(((Project) decorrelated).getVariablesSet(), hasItem(cor2));
+  }
+
+  /** When the input of a Project that defines a correlation variable is
+   * rewritten by the decorrelator, references to that variable inside the
+   * Project's sub-queries must be re-typed to the new input's row type. */
+  @Test void testDecorrelateRelProjectRemapsVariablesSetToNewInput() {
+    final RelBuilder builder = RelBuilder.create(RelBuilderTest.config().build());
+    final RexBuilder rexBuilder = builder.getRexBuilder();
+
+    final RelNode dept = builder.scan("DEPT").build();
+    final CorrelationId cor0 = builder.getCluster().createCorrel();
+    final RexNode cor0Var = rexBuilder.makeCorrel(dept.getRowType(), cor0);
+
+    // Correlated input; once decorrelated it carries an extra column for
+    // $cor0.DEPTNO, so its row type differs from the original [ENAME, SAL].
+    final RelNode input = builder.scan("EMP")
+        .filter(
+            builder.equals(builder.field("DEPTNO"),
+                rexBuilder.makeFieldAccess(cor0Var, "DEPTNO", false)))
+        .project(builder.field("ENAME"), builder.field("SAL"))
+        .build();
+
+    final CorrelationId cor2 = builder.getCluster().createCorrel();
+    final RexNode cor2Var = rexBuilder.makeCorrel(input.getRowType(), cor2);
+    final RelNode scalarSubQuery = builder.scan("EMP")
+        .filter(
+            builder.greaterThan(builder.field("SAL"),
+                rexBuilder.makeFieldAccess(cor2Var, 1)))
+        .aggregate(builder.groupKey(), builder.count(false, "CNT"))
+        .build();
+
+    final RelNode project = builder.push(input)
+        .projectNamed(
+            ImmutableList.of(builder.field(0), builder.field(1),
+                RexSubQuery.scalar(scalarSubQuery)),
+            ImmutableList.of("ENAME", "SAL", "CNT"),
+            true,
+            ImmutableSet.of(cor2))
+        .build();
+
+    final RelNode root = builder.push(dept)
+        .push(project)
+        .correlate(JoinRelType.LEFT, cor0, builder.field(2, 0, "DEPTNO"))
+        .build();
+
+    final RelNode decorrelated = RelDecorrelator.decorrelateQuery(root, true);
+
+    final List<Project> found = new ArrayList<>();
+    decorrelated.accept(new RelHomogeneousShuttle() {
+      @Override public RelNode visit(RelNode other) {
+        if (other instanceof Project
+            && ((Project) other).getVariablesSet().contains(cor2)) {
+          found.add((Project) other);
+        }
+        return super.visit(other);
+      }
+    });
+    assertThat(found, hasSize(1));
+    final Project newProject = found.get(0);
+    final RelDataType newInputType = newProject.getInput().getRowType();
+    assertThat(newInputType, not(is(input.getRowType())));
+
+    final RexSubQuery subQuery = (RexSubQuery) newProject.getProjects().get(2);
+    final Filter filter = (Filter) subQuery.rel.getInput(0);
+    final RexFieldAccess fieldAccess =
+        (RexFieldAccess) ((RexCall) filter.getCondition()).getOperands().get(1);
+    final RexCorrelVariable variable =
+        (RexCorrelVariable) fieldAccess.getReferenceExpr();
+    assertThat(variable.id, is(cor2));
+    assertThat(variable.getType(), is(newInputType));
+    assertThat(fieldAccess.getField().getName(), is("SAL"));
+    assertThat(newInputType.getFieldList()
+        .get(fieldAccess.getField().getIndex()).getName(), is("SAL"));
+  }
+
+  @Test void testJsonStripNullsFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode jsonStripNulls =
+        builder.scan("EMP").call(SqlLibraryOperators.JSON_STRIP_NULLS,
+            builder.field("ENAME"));
+    final RelNode root = builder
+        .project(builder.alias(jsonStripNulls, "stripped_json"))
+        .build();
+
+    final String expectedBigQuery = "SELECT JSON_STRIP_NULLS(ENAME) AS stripped_json\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
+  }
+
+  @Test void testForJsonPathFunction() {
+    final RelBuilder builder = relBuilder();
+    final RexNode forJsonPath =
+        builder.scan("EMP").call(SqlLibraryOperators.FOR_JSON_PATH,
+            builder.field("ENAME"), builder.literal(true));
+    final RelNode root = builder
+        .project(builder.alias(forJsonPath, "json_path"))
+        .build();
+
+    final String expectedMssql = "SELECT FOR_JSON_PATH([ENAME], TRUE) AS [json_path]\n"
+        + "FROM [scott].[EMP]";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMssql));
+  }
+
+  @Test public void testForAllOperator() {
+    final RelBuilder builder = relBuilder();
+    final RelNode subQuery = builder
+        .scan("EMP")
+        .project(builder.field(0), builder.field(2))
+        .build();
+    final RexNode allCondition =
+        RexSubQuery.all(
+            subQuery, ImmutableList.of(builder.literal(1),
+                builder.literal(2)),
+            SqlStdOperatorTable.ALL_GT);
+    final RelNode root = builder
+        .scan("EMP")
+        .filter(allCondition)
+        .project(builder.field(1))
+        .build();
+
+    final String expectedSql = "SELECT \"ENAME\""
+        + "\nFROM \"scott\".\"EMP\""
+        + "\nWHERE (1, 2) > ALL (SELECT \"EMPNO\", \"JOB\""
+        + "\nFROM \"scott\".\"EMP\")";
+    assertThat(toSql(root, DatabaseProduct.CALCITE.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test void testJsonTypeAssignmentRule() {
+    final SqlTypeAssignmentRule assignmentRule = SqlTypeAssignmentRule.instance();
+
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.JSON), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.VARCHAR), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.CHAR), is(true));
+    assertThat(assignmentRule.canApplyFrom(SqlTypeName.JSON, SqlTypeName.INTEGER), is(false));
+
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RelDataType jsonType =
+        typeFactory.createSqlType(SqlTypeName.JSON);
+    final RelDataType intType =
+        typeFactory.createSqlType(SqlTypeName.INTEGER);
+
+    assertThat(SqlTypeUtil.canAssignFrom(jsonType, jsonType), is(true));
+    assertThat(SqlTypeUtil.canAssignFrom(jsonType, intType), is(false));
+  }
+
+  /** Builds the PIVOT that Raven builds for a case-sensitive source such as Snowflake when the
+   * FOR column {@code K} of the pivot sub-query is an expression:
+   *
+   * <pre>
+   * Aggregate(group=other columns, '11'=MAX(full_name) FILTER $f, '12'=... FILTER $f') [pivot]
+   *   Project(store_id, department_id, full_name, extra columns, K = axis,
+   *           $f  = IS TRUE(axis AS 'K' = '11' AS "'11'"),
+   *           $f' = IS TRUE(axis AS 'K' = '12' AS "'12'"))                        [sub-query]
+   * </pre>
+   *
+   * <p>{@code extraColumns} are added to the sub-query before {@code K} (for example a
+   * window column); they are grouping columns of the pivot. */
+  private static RelNode snowflakePivotOverComputedForColumn(RelBuilder builder, RexNode axis,
+      List<RexNode> extraColumns, List<String> extraNames) {
+    final List<RexNode> columns = new ArrayList<>();
+    final List<String> names = new ArrayList<>();
+    columns.add(builder.field("store_id"));
+    names.add("STORE_ID");
+    columns.add(builder.field("department_id"));
+    names.add("DEPARTMENT_ID");
+    columns.add(builder.field("full_name"));
+    names.add("FULL_NAME");
+    columns.addAll(extraColumns);
+    names.addAll(extraNames);
+    columns.add(axis);
+    names.add("K");
+    for (String value : ImmutableList.of("11", "12")) {
+      columns.add(
+          builder.call(SqlStdOperatorTable.IS_TRUE,
+              builder.call(SqlStdOperatorTable.EQUALS, builder.alias(axis, "K"),
+                  builder.alias(builder.literal(value), "'" + value + "'"))));
+      names.add("$f" + names.size());
+    }
+    final RelNode input = builder.project(columns, names, true).build();
+    final RelNode pivotInput =
+        input.copy(input.getTraitSet().plus(new PivotRelTrait(false, true, null)),
+            input.getInputs());
+    final int filterIndex = names.size() - 2;
+    final List<Integer> groupFields = new ArrayList<>();
+    groupFields.add(0);
+    groupFields.add(1);
+    for (int i = 3; i < 3 + extraColumns.size(); i++) {
+      groupFields.add(i);
+    }
+    final RelNode pivot = builder.push(pivotInput)
+        .aggregate(builder.groupKey(ImmutableBitSet.of(groupFields)),
+            builder.max(builder.field(2)).filter(builder.field(filterIndex)).as("'11'"),
+            builder.max(builder.field(2)).filter(builder.field(filterIndex + 1)).as("'12'"))
+        .build();
+    return pivot.copy(pivot.getTraitSet().plus(new PivotRelTrait(true, true, "p")),
+        pivot.getInputs());
+  }
+
+  private static RelBuilder snowflakePivotRelBuilder() {
+    return foodmartRelBuilder()
+        .transform(c -> c.withPruneInputOfAggregate(false).withSimplify(false));
+  }
+
+  private static RexNode concatAsVarchar(RelBuilder builder, RexNode left, RexNode right) {
+    return builder.call(SqlStdOperatorTable.CONCAT,
+        builder.cast(left, SqlTypeName.VARCHAR), builder.cast(right, SqlTypeName.VARCHAR));
+  }
+
+  /** RSFB-5726: the FOR column is the department id concatenated with a ROW_NUMBER window.
+   * The sub-query column K used to fail with a ClassCastException (SqlBasicCall cannot be cast
+   * to SqlLiteral) in isSqlNodeValid. K must stay a sub-query column and the pivot must
+   * compare K with the IN literals. */
+  @Test void testPivotForColumnConcatenatedWithWindowFunction() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode rowNumber = builder.aggregateCall(SqlStdOperatorTable.ROW_NUMBER)
+        .over()
+        .partitionBy(builder.field("store_id"), builder.field("department_id"))
+        .orderBy(builder.field("full_name"))
+        .toRex();
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"), rowNumber);
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(rowNumber),
+            ImmutableList.of("RN"));
+    final String rowNumberSql = "ROW_NUMBER() OVER (PARTITION BY store_id, department_id "
+        + "ORDER BY full_name IS NULL, full_name)";
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + rowNumberSql + " AS RN, "
+        + "CAST(department_id AS STRING) || CAST(" + rowNumberSql + " AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726: the FOR column is a column concatenated with a function call over a column
+   * (no window function). It failed the same way (SqlIdentifier cannot be cast to
+   * SqlLiteral). */
+  @Test void testPivotForColumnConcatenatedWithFunctionCall() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode upperName = builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name"));
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"), upperName);
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
+            ImmutableList.of());
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + "CAST(department_id AS STRING) || CAST(UPPER(full_name) AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726: the function call is the first operand of the FOR column expression. */
+  @Test void testPivotForColumnFunctionCallConcatenatedWithColumn() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode upperName = builder.call(SqlStdOperatorTable.UPPER, builder.field("full_name"));
+    final RexNode axis = concatAsVarchar(builder, upperName, builder.field("department_id"));
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
+            ImmutableList.of());
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + "CAST(UPPER(full_name) AS STRING) || CAST(department_id AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726 control: a FOR column concatenated with a string literal already translated.
+   * Its output must not change. */
+  @Test void testPivotForColumnConcatenatedWithLiteral() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode axis =
+        concatAsVarchar(builder, builder.field("department_id"), builder.literal("x"));
+    final RelNode root =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(),
+            ImmutableList.of());
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, "
+        + "CAST(department_id AS STRING) || 'x' AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RSFB-5726: a filter over the pivot result (a WHERE in the source, e.g. on the window
+   * column RN) must stay a WHERE on the wrapped pivot. It used to go to the HAVING branch,
+   * which BigQuery rejects without GROUP BY or aggregation. */
+  @Test void testFilterOverPivotWithComputedForColumnIsWhere() {
+    final RelBuilder builder = snowflakePivotRelBuilder();
+    builder.scan("employee");
+    final RexNode rowNumber = builder.aggregateCall(SqlStdOperatorTable.ROW_NUMBER)
+        .over()
+        .partitionBy(builder.field("store_id"), builder.field("department_id"))
+        .orderBy(builder.field("full_name"))
+        .toRex();
+    final RexNode axis = concatAsVarchar(builder, builder.field("department_id"), rowNumber);
+    final RelNode pivot =
+        snowflakePivotOverComputedForColumn(builder, axis, ImmutableList.of(rowNumber),
+            ImmutableList.of("RN"));
+    final RelNode root = builder.push(pivot)
+        .filter(builder.equals(builder.field("RN"), builder.literal(1)))
+        .build();
+    final String rowNumberSql = "ROW_NUMBER() OVER (PARTITION BY store_id, department_id "
+        + "ORDER BY full_name IS NULL, full_name)";
+    final String expectedSql = "SELECT *\n"
+        + "FROM (SELECT *\n"
+        + "FROM (SELECT store_id AS STORE_ID, department_id AS DEPARTMENT_ID, "
+        + "full_name AS FULL_NAME, " + rowNumberSql + " AS RN, "
+        + "CAST(department_id AS STRING) || CAST(" + rowNumberSql + " AS STRING) AS K\n"
+        + "FROM foodmart.employee) PIVOT (MAX(FULL_NAME) FOR K IN ('11' AS `'11'`, '12' AS `'12'`))"
+        + " AS p) AS t0\n"
+        + "WHERE RN = 1";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 }
