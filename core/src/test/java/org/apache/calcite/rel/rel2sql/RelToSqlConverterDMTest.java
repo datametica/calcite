@@ -5685,6 +5685,9 @@ class RelToSqlConverterDMTest {
     sql("select DATABASE_PRINCIPAL_ID() as principal_id")
         .withMssql().withLibrary(SqlLibrary.MSSQL)
         .ok("SELECT DATABASE_PRINCIPAL_ID() AS [PRINCIPAL_ID]");
+    sql("select USER_SID(DATABASE_PRINCIPAL_ID()) as grantor_sid")
+        .withMssql().withLibrary(SqlLibrary.MSSQL)
+        .ok("SELECT USER_SID(DATABASE_PRINCIPAL_ID()) AS [GRANTOR_SID]");
   }
 
 

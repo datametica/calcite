@@ -4543,6 +4543,12 @@ public abstract class SqlLibraryOperators {
       SqlBasicFunction.create("DATABASE_PRINCIPAL_ID", ReturnTypes.INTEGER,
           OperandTypes.NILADIC, SqlFunctionCategory.SYSTEM);
 
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction USER_SID =
+      SqlBasicFunction.create("USER_SID",
+          ReturnTypes.explicit(SqlTypeName.VARBINARY).andThen(SqlTypeTransforms.FORCE_NULLABLE),
+          OperandTypes.NUMERIC, SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {BIG_QUERY})
   public static final SqlFunction GENERATE_ERROR_LINE =
       SqlBasicFunction
