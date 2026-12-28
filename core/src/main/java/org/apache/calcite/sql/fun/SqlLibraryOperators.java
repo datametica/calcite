@@ -4981,6 +4981,29 @@ public abstract class SqlLibraryOperators {
           OperandTypes.GEOMETRY_GEOMETRY,
           SqlFunctionCategory.SYSTEM);
 
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction BIG_QUERY_ST_DISTANCE =
+      new SqlFunction("ST_DISTANCE",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DECIMAL_NULLABLE,
+          null,
+          OperandTypes.family(
+              ImmutableList.of(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.GEOGRAPHY,
+                  SqlTypeFamily.BOOLEAN),
+              number -> number == 2 || number == 3),
+          SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction MSSQL_ST_DISTANCE =
+      new SqlFunction("ST_DISTANCE",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DOUBLE_NULLABLE,
+          null,
+          OperandTypes.or(
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.GEOGRAPHY),
+              OperandTypes.GEOMETRY_GEOMETRY),
+          SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {VERTICA})
   public static final SqlFunction TRUNC_VERTICA =
       new SqlFunction(

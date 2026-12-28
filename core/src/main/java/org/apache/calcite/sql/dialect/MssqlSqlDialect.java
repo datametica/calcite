@@ -303,6 +303,13 @@ public class MssqlSqlDialect extends SqlDialect {
       call.operand(0).unparse(writer, leftPrec, rightPrec);
       writer.endFunCall(dayFrame);
       break;
+    case "ST_DISTANCE":
+      call.operand(0).unparse(writer, leftPrec, rightPrec);
+      writer.keyword(".");
+      writer.print("STDistance(");
+      call.operand(1).unparse(writer, 0, 0);
+      writer.print(")");
+      break;
     default:
       super.unparseCall(writer, call, leftPrec, rightPrec);
     }
