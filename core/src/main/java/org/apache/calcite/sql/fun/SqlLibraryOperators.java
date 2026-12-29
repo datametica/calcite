@@ -4642,6 +4642,15 @@ public abstract class SqlLibraryOperators {
           OperandTypes.NILADIC,
           SqlFunctionCategory.STRING);
 
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction MSSQL_DB_ID =
+      new SqlFunction("DB_ID",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.INTEGER.andThen(SqlTypeTransforms.FORCE_NULLABLE),
+          null,
+          OperandTypes.or(OperandTypes.NILADIC, OperandTypes.STRING),
+          SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {SPARK})
   public static final SqlFunction CEILING =
       new SqlFunction("CEILING",
