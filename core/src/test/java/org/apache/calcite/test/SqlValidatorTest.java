@@ -6831,16 +6831,42 @@ public class SqlValidatorTest extends SqlValidatorTestCase {
             + "'\\(`X`, `Y`\\) -> `X` \\+ 1 \\+ `DEPTNO`'");
   }
 
+  @Test void testSqlServerSpatialPointKeepsGeometry() {
+    sql("select POINT(10, 20, 4269)")
+        .withOperatorTable(operatorTableFor(SqlLibrary.SQL_SERVER))
+        .columnType("GEOMETRY");
+  }
+
+  @Test void testSqlServerSpatialAreaReturnsDouble() {
+    sql("select STAREA(POINT(10, 20, 4269))")
+        .withOperatorTable(operatorTableFor(SqlLibrary.SQL_SERVER))
+        .columnType("DOUBLE");
+  }
+
+  @Test void testSqlServerSpatialContainsReturnsInteger() {
+    sql("select STCONTAINS(POINT(10, 20, 4269), POINT(10, 20, 4269))")
+        .withOperatorTable(operatorTableFor(SqlLibrary.SQL_SERVER))
+        .columnType("INTEGER");
+  }
+
+  @Test void testSqlServerSpatialUnionKeepsGeometry() {
+    sql("select UNIONAGGREGATE(POINT(deptno, deptno, 4269)) from dept")
+        .withOperatorTable(operatorTableFor(SqlLibrary.SQL_SERVER))
+        .columnType("GEOMETRY");
+  }
+
   @Test void testSqlServerMakeValidPreservesGeometry() {
     sql("select MAKEVALID(ST_GEOMETRY('POINT (1 2)'))")
-        .withOperatorTable(SqlLibraryOperatorTableFactory.INSTANCE.getOperatorTable(
+        .withOperatorTable(
+            SqlLibraryOperatorTableFactory.INSTANCE.getOperatorTable(
             SqlLibrary.STANDARD, SqlLibrary.SQL_SERVER, SqlLibrary.POSTGRESQL))
         .columnType("GEOMETRY NOT NULL");
   }
 
   @Test void testSqlServerMakeValidPreservesGeography() {
     sql("select MAKEVALID(ST_GEOGFROMTEXT('POINT (1 2)'))")
-        .withOperatorTable(SqlLibraryOperatorTableFactory.INSTANCE.getOperatorTable(
+        .withOperatorTable(
+            SqlLibraryOperatorTableFactory.INSTANCE.getOperatorTable(
             SqlLibrary.STANDARD, SqlLibrary.MSSQL, SqlLibrary.BIG_QUERY))
         .columnType("GEOGRAPHY NOT NULL");
   }

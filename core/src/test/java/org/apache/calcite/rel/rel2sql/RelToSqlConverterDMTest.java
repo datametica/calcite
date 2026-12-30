@@ -15936,8 +15936,8 @@ class RelToSqlConverterDMTest {
   @Test public void testMakeValidPreservesNullableSpatialType() {
     final RelBuilder builder = relBuilder();
     for (SqlTypeName spatialType : ImmutableList.of(SqlTypeName.GEOMETRY, SqlTypeName.GEOGRAPHY)) {
-      final RelDataType type = builder.getTypeFactory().createTypeWithNullability(
-          builder.getTypeFactory().createSqlType(spatialType), true);
+      final RelDataType type =
+          builder.getTypeFactory().createTypeWithNullability(builder.getTypeFactory().createSqlType(spatialType), true);
       final RexNode value = builder.getRexBuilder().makeDynamicParam(type, 0);
       assertThat(builder.call(SqlLibraryOperators.MAKE_VALID, value).getType(), is(type));
     }
@@ -15945,8 +15945,8 @@ class RelToSqlConverterDMTest {
 
   @Test public void testSTAreaFunction() {
     final RelBuilder builder = relBuilder();
-    final RexNode geography = builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
-        builder.literal("POINT (1 2)"));
+    final RexNode geography =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT, builder.literal("POINT (1 2)"));
     final RelNode root = builder.scan("EMP")
         .project(builder.alias(builder.call(SqlLibraryOperators.ST_AREA, geography), "area"))
         .build();
@@ -15958,8 +15958,8 @@ class RelToSqlConverterDMTest {
 
   @Test public void testSTUnionAggregateFunction() {
     final RelBuilder builder = relBuilder();
-    final RexNode geography = builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
-        builder.literal("POINT (1 2)"));
+    final RexNode geography =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT, builder.literal("POINT (1 2)"));
     final RelNode root = builder.scan("EMP")
         .aggregate(builder.groupKey(),
             builder.aggregateCall(SqlLibraryOperators.ST_UNION_AGG, geography).as("merged"))
