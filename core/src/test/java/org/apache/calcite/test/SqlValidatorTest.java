@@ -6831,6 +6831,59 @@ public class SqlValidatorTest extends SqlValidatorTestCase {
             + "'\\(`X`, `Y`\\) -> `X` \\+ 1 \\+ `DEPTNO`'");
   }
 
+  @Test void testSqlServerMakeValidPreservesGeometry() {
+    sql("select MAKEVALID(ST_GEOMETRY('POINT (1 2)'))")
+        .withOperatorTable(SqlLibraryOperatorTableFactory.INSTANCE.getOperatorTable(
+            SqlLibrary.STANDARD, SqlLibrary.SQL_SERVER, SqlLibrary.POSTGRESQL))
+        .columnType("GEOMETRY NOT NULL");
+  }
+
+  @Test void testSqlServerMakeValidPreservesGeography() {
+    sql("select MAKEVALID(ST_GEOGFROMTEXT('POINT (1 2)'))")
+        .withOperatorTable(SqlLibraryOperatorTableFactory.INSTANCE.getOperatorTable(
+            SqlLibrary.STANDARD, SqlLibrary.MSSQL, SqlLibrary.BIG_QUERY))
+        .columnType("GEOGRAPHY NOT NULL");
+  }
+
+  @Test void testSqlServerMakeValidRejectsNumber() {
+    sql("select ^MAKEVALID(1)^")
+        .withOperatorTable(operatorTableFor(SqlLibrary.SQL_SERVER))
+        .withTypeCoercion(false)
+        .fails("(?s)Cannot apply 'MAKEVALID'.*");
+  }
+
+  @Test void testSpatialAreaBigQuery() {
+    sql("select ST_AREA(ST_GEOGFROMTEXT('POINT (1 2)'))")
+        .withOperatorTable(operatorTableFor(SqlLibrary.BIG_QUERY))
+        .columnType("DOUBLE NOT NULL");
+  }
+
+  @Test void testSpatialAreaSpheroidArgumentBigQuery() {
+    sql("select ST_AREA(ST_GEOGFROMTEXT('POINT (1 2)'), false)")
+        .withOperatorTable(operatorTableFor(SqlLibrary.BIG_QUERY))
+        .columnType("DOUBLE NOT NULL");
+  }
+
+  @Test void testSpatialUnionAggregateBigQuery() {
+    sql("select ST_UNION_AGG(ST_GEOGFROMTEXT('POINT (1 2)')) from emp")
+        .withOperatorTable(operatorTableFor(SqlLibrary.BIG_QUERY))
+        .columnType("GEOGRAPHY");
+  }
+
+  @Test void testSpatialAreaRejectsNumberBigQuery() {
+    sql("select ^ST_AREA(1)^")
+        .withOperatorTable(operatorTableFor(SqlLibrary.BIG_QUERY))
+        .withTypeCoercion(false)
+        .fails("(?s)Cannot apply 'ST_AREA'.*");
+  }
+
+  @Test void testSpatialUnionAggregateRejectsNumberBigQuery() {
+    sql("select ^ST_UNION_AGG(1)^ from emp")
+        .withOperatorTable(operatorTableFor(SqlLibrary.BIG_QUERY))
+        .withTypeCoercion(false)
+        .fails("(?s)Cannot apply 'ST_UNION_AGG'.*");
+  }
+
   @Test void testPercentileFunctionsBigQuery() {
     final SqlOperatorTable opTable = operatorTableFor(SqlLibrary.BIG_QUERY);
     final String sql = "select\n"
