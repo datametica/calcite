@@ -14237,6 +14237,26 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
   }
 
+  @Test public void testMssqlDbId() {
+    final RelBuilder builder = relBuilder();
+    final RexNode currentDbId = builder.call(SqlLibraryOperators.MSSQL_DB_ID);
+    final RexNode namedDbId =
+        builder.call(SqlLibraryOperators.MSSQL_DB_ID, builder.literal("master"));
+    assertThat(currentDbId.getType().isNullable(), is(true));
+    assertThat(namedDbId.getType().isNullable(), is(true));
+
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(currentDbId, "current_db_id"),
+            builder.alias(namedDbId, "named_db_id"))
+        .build();
+
+    final String expectedMsSqlQuery = "SELECT DB_ID() AS [current_db_id], "
+        + "DB_ID('master') AS [named_db_id]\n"
+        + "FROM [scott].[EMP]";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
+  }
+
   @Test public void testEnDashSpecialChar() {
     RelBuilder relBuilder = relBuilder().scan("EMP");
     final RexNode endashLiteral = relBuilder.literal("–");
