@@ -4677,7 +4677,7 @@ public abstract class SqlLibraryOperators {
    * or equal to the point. */
   @LibraryOperator(libraries = {BIG_QUERY})
   public static final SqlFunction RANGE_BUCKET =
-      SqlBasicFunction.create("RANGE_BUCKET", ReturnTypes.BIGINT_NULLABLE,
+      SqlBasicFunction.create("RANGE_BUCKET", ReturnTypes.INTEGER_NULLABLE,
           OperandTypes.family(SqlTypeFamily.ANY, SqlTypeFamily.ARRAY),
           SqlFunctionCategory.NUMERIC);
 
