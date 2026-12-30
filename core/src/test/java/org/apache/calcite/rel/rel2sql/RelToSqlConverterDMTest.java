@@ -14257,6 +14257,38 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
   }
 
+  @Test public void testMssqlPartitionNumber() {
+    final RelBuilder builder = relBuilder().scan("EMP");
+    final RexNode boundaries =
+        builder.call(SqlStdOperatorTable.ARRAY_VALUE_CONSTRUCTOR,
+            builder.literal(100), builder.literal(200));
+    final RexNode partitionNumber =
+        builder.call(SqlLibraryOperators.MSSQL_PARTITION, builder.field("EMPNO"),
+            builder.literal("pf_store"), builder.literal("RIGHT"), boundaries);
+    assertThat(partitionNumber.getType().isNullable(), is(false));
+
+    final RelNode root = builder.project(builder.alias(partitionNumber, "part_no")).build();
+
+    final String expectedMsSqlQuery = "SELECT $PARTITION.pf_store([EMPNO]) AS [part_no]\n"
+        + "FROM [scott].[EMP]";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
+  }
+
+  @Test public void testBigQueryRangeBucket() {
+    final RelBuilder builder = relBuilder().scan("EMP");
+    final RexNode boundaries =
+        builder.call(SqlStdOperatorTable.ARRAY_VALUE_CONSTRUCTOR,
+            builder.literal(100), builder.literal(200));
+    final RexNode bucket =
+        builder.call(SqlLibraryOperators.RANGE_BUCKET, builder.field("EMPNO"), boundaries);
+
+    final RelNode root = builder.project(builder.alias(bucket, "bucket")).build();
+
+    final String expectedBigQuerySql = "SELECT RANGE_BUCKET(EMPNO, ARRAY[100, 200]) AS bucket\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuerySql));
+  }
+
   @Test public void testEnDashSpecialChar() {
     RelBuilder relBuilder = relBuilder().scan("EMP");
     final RexNode endashLiteral = relBuilder.literal("–");
