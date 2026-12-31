@@ -4642,6 +4642,15 @@ public abstract class SqlLibraryOperators {
           OperandTypes.NILADIC,
           SqlFunctionCategory.STRING);
 
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction MSSQL_DB_ID =
+      new SqlFunction("DB_ID",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.INTEGER.andThen(SqlTypeTransforms.FORCE_NULLABLE),
+          null,
+          OperandTypes.or(OperandTypes.NILADIC, OperandTypes.STRING),
+          SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {SPARK})
   public static final SqlFunction CEILING =
       new SqlFunction("CEILING",
@@ -4979,6 +4988,29 @@ public abstract class SqlLibraryOperators {
           ReturnTypes.DECIMAL_NULLABLE,
           null,
           OperandTypes.GEOMETRY_GEOMETRY,
+          SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction BIG_QUERY_ST_DISTANCE =
+      new SqlFunction("ST_DISTANCE",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DECIMAL_NULLABLE,
+          null,
+          OperandTypes.family(
+              ImmutableList.of(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.GEOGRAPHY,
+                  SqlTypeFamily.BOOLEAN),
+              number -> number == 2 || number == 3),
+          SqlFunctionCategory.SYSTEM);
+
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction MSSQL_ST_DISTANCE =
+      new SqlFunction("ST_DISTANCE",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DOUBLE_NULLABLE,
+          null,
+          OperandTypes.or(
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.GEOGRAPHY),
+              OperandTypes.GEOMETRY_GEOMETRY),
           SqlFunctionCategory.SYSTEM);
 
   @LibraryOperator(libraries = {VERTICA})

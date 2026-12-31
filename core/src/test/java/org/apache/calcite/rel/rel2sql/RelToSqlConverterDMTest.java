@@ -14237,6 +14237,26 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
   }
 
+  @Test public void testMssqlDbId() {
+    final RelBuilder builder = relBuilder();
+    final RexNode currentDbId = builder.call(SqlLibraryOperators.MSSQL_DB_ID);
+    final RexNode namedDbId =
+        builder.call(SqlLibraryOperators.MSSQL_DB_ID, builder.literal("master"));
+    assertThat(currentDbId.getType().isNullable(), is(true));
+    assertThat(namedDbId.getType().isNullable(), is(true));
+
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(currentDbId, "current_db_id"),
+            builder.alias(namedDbId, "named_db_id"))
+        .build();
+
+    final String expectedMsSqlQuery = "SELECT DB_ID() AS [current_db_id], "
+        + "DB_ID('master') AS [named_db_id]\n"
+        + "FROM [scott].[EMP]";
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
+  }
+
   @Test public void testEnDashSpecialChar() {
     RelBuilder relBuilder = relBuilder().scan("EMP");
     final RexNode endashLiteral = relBuilder.literal("–");
@@ -15282,6 +15302,45 @@ class RelToSqlConverterDMTest {
         + "(46.3214, 46.2144)) AS \"$f0\"\nFROM \"scott\".\"EMP\"";
 
     assertThat(toSql(root, DatabaseProduct.REDSHIFT.getDialect()), isLinux(expectedRedshiftSql));
+  }
+
+  @Test public void testSTDistanceFunctionBigQuery() {
+    final RelBuilder builder = relBuilder();
+    final RexNode geoCall1 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POINT(-122.34900 47.65100)"));
+    final RexNode geoCall2 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POINT(-73.9847 40.7484)"));
+    final RexNode stDistanceCall =
+        builder.call(SqlLibraryOperators.BIG_QUERY_ST_DISTANCE, geoCall1, geoCall2);
+    final RelNode root = builder.scan("EMP")
+        .project(builder.alias(stDistanceCall, "distance")).build();
+
+    final String expectedSql = "SELECT ST_DISTANCE(ST_GEOGFROMTEXT('POINT(-122.34900 47.65100)'),"
+        + " ST_GEOGFROMTEXT('POINT(-73.9847 40.7484)')) AS distance\nFROM scott.EMP";
+
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  @Test public void testSTDistanceFunctionMssql() {
+    final RelBuilder builder = relBuilder();
+    final RexNode geoCall1 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POINT(-122.34900 47.65100)"));
+    final RexNode geoCall2 =
+        builder.call(SqlLibraryOperators.ST_GEOGFROMTEXT,
+            builder.literal("POINT(-73.9847 40.7484)"));
+    final RexNode stDistanceCall =
+        builder.call(SqlLibraryOperators.MSSQL_ST_DISTANCE, geoCall1, geoCall2);
+    final RelNode root = builder.scan("EMP")
+        .project(builder.alias(stDistanceCall, "distance")).build();
+
+    final String expectedSql = "SELECT ST_GEOGFROMTEXT('POINT(-122.34900 47.65100)')"
+        + ".STDistance(ST_GEOGFROMTEXT('POINT(-73.9847 40.7484)')) AS [distance]\n"
+        + "FROM [scott].[EMP]";
+
+    assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedSql));
   }
 
   @Test public void testDateFormatWithQQYY() {
