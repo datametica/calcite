@@ -12251,6 +12251,103 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
   }
 
+  /** The CTE RQ(C, M) with one row, the shape of {@code WITH rq(c, m) AS (SELECT 'Sheri', 'N' FROM DUAL)}. */
+  private static RelNode oneRowCte(RelBuilder builder) {
+    builder.values(new String[] {"C", "M"}, "Sheri", "N");
+    final RelNode cteBody = builder
+        .project(ImmutableList.of(builder.field("C"), builder.field("M")),
+            ImmutableList.of("C", "M"), true)
+        .build();
+    return cteBody.copy(cteBody.getTraitSet().plus(new CTEDefinationTrait(true, "RQ", false)),
+        cteBody.getInputs());
+  }
+
+  /** {@code (SELECT COUNT(*) FROM employee WHERE first_name LIKE <correlated field 0> || '%')}. */
+  private static RexNode countOfPrefixMatches(RelBuilder builder, RexNode correlVariable) {
+    return RexSubQuery.scalar(builder.scan("employee")
+        .filter(
+            builder.call(SqlStdOperatorTable.LIKE, builder.field("first_name"),
+                builder.call(SqlStdOperatorTable.CONCAT,
+                    builder.getRexBuilder().makeFieldAccess(correlVariable, 0),
+                    builder.literal("%"))))
+        .aggregate(builder.groupKey(), builder.countStar("N"))
+        .build());
+  }
+
+  /** RORAB-3955: a correlated scalar sub-query in the SELECT list over a filtered CTE read, inside a
+   * CTE scope. The correlation reads the column through the CTE name, the alias that the FROM
+   * declares, not through a generated alias. */
+  @Test void testCorrelatedScalarQueryOverFilteredCteDeclaresFromAlias() {
+    final RelBuilder builder = foodmartRelBuilder();
+    builder.push(oneRowCte(builder))
+        .filter(builder.equals(builder.field("M"), builder.literal("N")));
+    final CorrelationId correlationId = builder.getCluster().createCorrel();
+    final RexNode correlVariable =
+        builder.getRexBuilder().makeCorrel(builder.peek().getRowType(), correlationId);
+    final RexNode countMatches = countOfPrefixMatches(builder, correlVariable);
+    final RelNode select = builder
+        .project(ImmutableList.of(builder.field("C"), countMatches), ImmutableList.of("C", "N"),
+            false, ImmutableSet.of(correlationId))
+        .build();
+    final RelNode root =
+        select.copy(select.getTraitSet().plus(new CTEScopeTrait(true)), select.getInputs());
+    final String expectedSql = "WITH RQ AS (SELECT 'Sheri' AS C, 'N' AS M) "
+        + "(SELECT C, (SELECT COUNT(*) AS N\nFROM foodmart.employee\n"
+        + "WHERE first_name LIKE RQ.C || '%') AS N\nFROM RQ\nWHERE M = 'N')";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RORAB-3955, the Jira shape: the correlated projection sits over a projection that narrows the
+   * filtered CTE read, and all three merge into one SELECT. The correlation must read the column
+   * through the alias that the merged FROM declares, the CTE name. */
+  @Test void testCorrelatedScalarQueryOverNarrowedCteReadUsesCteName() {
+    final RelBuilder builder = foodmartRelBuilder();
+    builder.push(oneRowCte(builder))
+        .filter(builder.equals(builder.field("M"), builder.literal("N")))
+        .project(builder.field("C"));
+    final CorrelationId correlationId = builder.getCluster().createCorrel();
+    final RexNode correlVariable =
+        builder.getRexBuilder().makeCorrel(builder.peek().getRowType(), correlationId);
+    final RexNode countMatches = countOfPrefixMatches(builder, correlVariable);
+    final RelNode select = builder
+        .project(ImmutableList.of(builder.field("C"), countMatches), ImmutableList.of("C", "N"),
+            false, ImmutableSet.of(correlationId))
+        .build();
+    final RelNode root =
+        select.copy(select.getTraitSet().plus(new CTEScopeTrait(true)), select.getInputs());
+    final String expectedSql = "WITH RQ AS (SELECT 'Sheri' AS C, 'N' AS M) "
+        + "(SELECT C, (SELECT COUNT(*) AS N\nFROM foodmart.employee\n"
+        + "WHERE first_name LIKE RQ.C || '%') AS N\nFROM RQ\nWHERE M = 'N')";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
+  /** RORAB-3955: a correlated EXISTS in the WHERE of a CTE read, inside a CTE scope. */
+  @Test void testCorrelatedExistsOverCteDeclaresFromAlias() {
+    final RelBuilder builder = foodmartRelBuilder();
+    builder.push(oneRowCte(builder));
+    final CorrelationId correlationId = builder.getCluster().createCorrel();
+    final RexNode correlVariable =
+        builder.getRexBuilder().makeCorrel(builder.peek().getRowType(), correlationId);
+    final RexNode exists = RexSubQuery.exists(builder.scan("employee")
+        .filter(
+            builder.call(SqlStdOperatorTable.LIKE, builder.field("first_name"),
+                builder.call(SqlStdOperatorTable.CONCAT,
+                    builder.getRexBuilder().makeFieldAccess(correlVariable, 0),
+                    builder.literal("%"))))
+        .build());
+    final RelNode select = builder
+        .filter(ImmutableSet.of(correlationId),
+            builder.and(exists, builder.equals(builder.field("M"), builder.literal("N"))))
+        .project(builder.field("C"))
+        .build();
+    final RelNode root =
+        select.copy(select.getTraitSet().plus(new CTEScopeTrait(true)), select.getInputs());
+    final String expectedSql = "WITH RQ AS (SELECT 'Sheri' AS C, 'N' AS M) "
+        + "(SELECT C\nFROM RQ\nWHERE EXISTS (SELECT *\nFROM foodmart.employee\n"
+        + "WHERE first_name LIKE RQ.C || '%') AND M = 'N')";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedSql));
+  }
+
   /** A correlated scalar sub-query in the SELECT list of a GROUP BY query (RORAB-3780).
    * The Project merges into the Aggregate's SELECT, so the correlation must use the FROM
    * table of that SELECT, not the alias of the Aggregate result (t0), which is never written. */

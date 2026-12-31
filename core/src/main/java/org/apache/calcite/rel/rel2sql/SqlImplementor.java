@@ -2235,14 +2235,32 @@ public abstract class SqlImplementor {
     /** Returns whether a correlated Project over an Aggregate must wrap the
      * Aggregate's SELECT in a sub-select. Without the wrap the Project merges
      * into that SELECT, and a correlation can then refer only to a group key
-     * column (see {@link #correlatedGroupKeyNodes}). A correlation to any
+     * column (see {@link #correlatedSelectItemNodes}). A correlation to any
      * other field (an aggregate result, for example) needs the sub-select
      * alias. */
     private boolean needsSubSelectForCorrelation(RelNode rel) {
+      if (!(node instanceof SqlSelect)) {
+        return false;
+      }
+      final SqlSelect select = (SqlSelect) node;
       final Aggregate aggregate = aggregateUnderCorrelatedProject(rel);
-      return aggregate != null
-          && node instanceof SqlSelect
-          && correlatedGroupKeyNodes((Project) rel, aggregate, (SqlSelect) node) == null;
+      if (aggregate != null) {
+        return correlatedSelectItemNodes((Project) rel, aggregate.getGroupCount(), select) == null;
+      }
+      return correlationAliasUndeclared(rel, select)
+          && correlatedSelectItemNodes((Project) rel, rel.getInput(0).getRowType().getFieldCount(),
+              select) == null;
+    }
+
+    /** Returns whether a correlated Project that merges into {@code select} would refer to an
+     * alias that the FROM of {@code select} does not declare. The input's alias is a generated
+     * one when a projection narrowed the row type, while the FROM still names the table or CTE. */
+    private boolean correlationAliasUndeclared(RelNode rel, SqlSelect select) {
+      if (!(rel instanceof Project) || rel.getVariablesSet().isEmpty()
+          || aliases.size() != 1 || select.getFrom() == null) {
+        return false;
+      }
+      return !aliases.containsKey(fromAlias(select.getFrom()));
     }
 
     private boolean isAliasRefNeeded(boolean keepColumnAlias, RelNode rel) {
@@ -3471,11 +3489,23 @@ public abstract class SqlImplementor {
     return null;
   }
 
-  /** For a correlated Project that merges into the SELECT of its Aggregate,
+  /** Returns the alias a FROM item is read by. A CTE reference is read by
+   * the name of the CTE, which {@link SqlValidatorUtil#alias(SqlNode)} does
+   * not derive from a {@link SqlWithItem}. */
+  protected static @Nullable String fromAlias(SqlNode from) {
+    if (from instanceof SqlWithItem) {
+      return ((SqlWithItem) from).name.getSimple();
+    }
+    return SqlValidatorUtil.alias(from);
+  }
+
+  /** For a correlated Project that merges into the SELECT of its input,
    * returns the SQL of each field that the Project's sub-queries take from
-   * the correlation variable. Each one must be a group key column. It is
-   * qualified with the alias of the SELECT's FROM item, because an
-   * unqualified name could bind to a column of the sub-query's own table.
+   * the correlation variable. Each one must be a select item below
+   * {@code keyCount} (the group keys of an Aggregate, or every field of a
+   * Project) that is a plain column. It is qualified with the alias of the
+   * SELECT's FROM item, because an unqualified name could bind to a column
+   * of the sub-query's own table.
    *
    * <p>Returns null if some field cannot be written this way; the caller
    * then wraps the Aggregate's SELECT in a sub-select.
@@ -3484,18 +3514,18 @@ public abstract class SqlImplementor {
    * WHERE p.title = e.first_name) FROM employee e GROUP BY e.first_name}.
    * The correlation refers to {@code e.first_name}, not to the alias of
    * the Aggregate result, which is never written. */
-  protected static @Nullable Map<Integer, SqlNode> correlatedGroupKeyNodes(
-      Project project, Aggregate aggregate, SqlSelect select) {
+  protected static @Nullable Map<Integer, SqlNode> correlatedSelectItemNodes(
+      Project project, int keyCount, SqlSelect select) {
     final SqlNodeList selectList = select.getSelectList();
-    final int fieldCount = aggregate.getRowType().getFieldCount();
+    final int fieldCount = project.getInput().getRowType().getFieldCount();
     if (selectList == null || selectList.size() != fieldCount) {
       return null;
     }
     final SqlNode from = select.getFrom();
-    final @Nullable String fromAlias = from == null ? null : SqlValidatorUtil.alias(from);
+    final @Nullable String fromAlias = from == null ? null : fromAlias(from);
     final Map<Integer, SqlNode> keyNodes = new HashMap<>();
     for (int ordinal : correlatedFields(project)) {
-      if (ordinal >= aggregate.getGroupCount()) {
+      if (ordinal >= keyCount) {
         return null;
       }
       SqlNode item = selectList.get(ordinal);
@@ -3546,15 +3576,23 @@ public abstract class SqlImplementor {
   protected void parseCorrelTableOfProject(Project project, Result x, Builder builder) {
     Context context = x.qualifiedContext();
     final Aggregate aggregate = aggregateUnderCorrelatedProject(project);
-    if (aggregate != null && builder.select == x.node) {
+    final boolean merged = builder.select == x.node;
+    if (aggregate != null && merged) {
       final Map<Integer, SqlNode> keyNodes =
-          correlatedGroupKeyNodes(project, aggregate, builder.select);
+          correlatedSelectItemNodes(project, aggregate.getGroupCount(), builder.select);
       if (keyNodes != null) {
         context =
             new GroupKeyCorrelationContext(aggregate.getRowType().getFieldCount(), keyNodes);
       }
     } else if (aggregate != null && builder.aliases != null) {
       context = aliasContext(builder.aliases, true);
+    } else if (merged && x.correlationAliasUndeclared(project, builder.select)) {
+      final int fieldCount = project.getInput().getRowType().getFieldCount();
+      final Map<Integer, SqlNode> itemNodes =
+          correlatedSelectItemNodes(project, fieldCount, builder.select);
+      if (itemNodes != null) {
+        context = new GroupKeyCorrelationContext(fieldCount, itemNodes);
+      }
     }
     for (CorrelationId id : project.getVariablesSet()) {
       correlTableMap.put(id, context);
