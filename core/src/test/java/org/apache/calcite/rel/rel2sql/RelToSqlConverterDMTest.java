@@ -15551,6 +15551,26 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.SNOWFLAKE.getDialect()), isLinux(expectedSql));
   }
 
+  /** Teradata REGEXP_SUBSTR_GPL keeps its six operands, prints as written on a dialect without its own
+   * form, and its type is the nullable type of the text. */
+  @Test public void testTeradataRegexpSubstrGpl() {
+    final RelBuilder builder = relBuilder();
+    final RexNode gpl =
+        builder.call(SqlLibraryOperators.REGEXP_SUBSTR_GPL, builder.literal("John Doe"),
+            builder.literal("([A-Za-z]+) ([A-Za-z]+)"), builder.literal(1), builder.literal(1),
+            builder.literal("i"), builder.literal(2));
+    final RelNode root = builder
+        .scan("EMP")
+        .project(builder.alias(gpl, "second_token"))
+        .build();
+    final String expectedSql = "SELECT REGEXP_SUBSTR_GPL('John Doe', '([A-Za-z]+) ([A-Za-z]+)', 1, 1, 'i', 2) "
+        + "AS \"second_token\"\nFROM \"scott\".\"EMP\"";
+
+    assertThat(gpl.getType().getSqlTypeName(), is(SqlTypeName.CHAR));
+    assertThat(gpl.getType().isNullable(), is(true));
+    assertThat(toSql(root, DatabaseProduct.TERADATA.getDialect()), isLinux(expectedSql));
+  }
+
   @Test public void testSnowflakeGet() {
     final RelBuilder builder = relBuilder();
     RexNode arrayNode =
