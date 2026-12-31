@@ -29,6 +29,7 @@ import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.rel.type.RelDataTypeSystemImpl;
 import org.apache.calcite.sql.SqlCollation;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.type.BasicSqlType;
@@ -55,9 +56,11 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.BiFunction;
@@ -1118,5 +1121,112 @@ class RexBuilderTest {
         f.rexBuilder.makeCall(SqlLibraryOperators.TIME_DIFF,
             literal, literal, flag),
         notNullValue());
+  }
+
+  /** Returns a VARCHAR type in {@code charset}, with an implicit collation of that charset. */
+  private static RelDataType varcharIn(RelDataTypeFactory typeFactory,
+      Charset charset, int precision) {
+    final SqlCollation collation =
+        new SqlCollation(SqlCollation.Coercibility.IMPLICIT, Locale.US,
+            charset, "primary");
+    return typeFactory.createTypeWithCharsetAndCollation(
+        typeFactory.createSqlType(SqlTypeName.VARCHAR, precision), charset,
+        collation);
+  }
+
+  /** {@code ||} of a UTF-16LE and an ISO-8859-1 operand gives UTF-16LE, in
+   * either order, as {@code leastRestrictive} does. SQL Server: VARCHAR +
+   * NVARCHAR is NVARCHAR. */
+  @Test void testConcatOfMixedCharsetsUsesWiderCharset() {
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RexBuilder rexBuilder = new RexBuilder(typeFactory);
+    final RelDataType utf16 =
+        varcharIn(typeFactory, StandardCharsets.UTF_16LE, 100);
+    final RelDataType latin1 =
+        varcharIn(typeFactory, StandardCharsets.ISO_8859_1, 100);
+
+    final RexNode nationalFirst =
+        rexBuilder.makeCall(SqlStdOperatorTable.CONCAT,
+            rexBuilder.makeInputRef(utf16, 0),
+            rexBuilder.makeInputRef(latin1, 1));
+    final RexNode nationalSecond =
+        rexBuilder.makeCall(SqlStdOperatorTable.CONCAT,
+            rexBuilder.makeInputRef(latin1, 0),
+            rexBuilder.makeInputRef(utf16, 1));
+
+    assertThat(nationalFirst.getType().getCharset(),
+        is(StandardCharsets.UTF_16LE));
+    assertThat(nationalSecond.getType().getCharset(),
+        is(StandardCharsets.UTF_16LE));
+    assertThat(nationalFirst.getType().getPrecision(), is(200));
+    assertThat(nationalSecond.getType().getCollation(),
+        is(utf16.getCollation()));
+  }
+
+  /** {@code ||} of two operands in the same charset keeps that charset and
+   * collation. */
+  @Test void testConcatOfSameNonDefaultCharsetIsUnchanged() {
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RexBuilder rexBuilder = new RexBuilder(typeFactory);
+    final RelDataType utf16 =
+        varcharIn(typeFactory, StandardCharsets.UTF_16LE, 10);
+
+    final RelDataType type =
+        rexBuilder.makeCall(SqlStdOperatorTable.CONCAT,
+            rexBuilder.makeInputRef(utf16, 0),
+            rexBuilder.makeInputRef(utf16, 1)).getType();
+
+    assertThat(type.getCharset(), is(StandardCharsets.UTF_16LE));
+    assertThat(type.getCollation(), is(utf16.getCollation()));
+    assertThat(type.getPrecision(), is(20));
+  }
+
+  /** The CONCAT function keeps a charset that contains the charset of every
+   * argument. */
+  @Test void testConcatFunctionKeepsWiderCharset() {
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RexBuilder rexBuilder = new RexBuilder(typeFactory);
+    final RelDataType utf16 =
+        varcharIn(typeFactory, StandardCharsets.UTF_16LE, 20);
+    final RelDataType latin1 =
+        varcharIn(typeFactory, StandardCharsets.ISO_8859_1, 30);
+
+    final RexNode mixed =
+        rexBuilder.makeCall(SqlLibraryOperators.CONCAT_FUNCTION_WITH_NULL,
+            rexBuilder.makeInputRef(latin1, 0),
+            rexBuilder.makeInputRef(utf16, 1),
+            rexBuilder.makeInputRef(latin1, 2));
+    final RexNode nationalOnly =
+        rexBuilder.makeCall(SqlLibraryOperators.CONCAT_FUNCTION_WITH_NULL,
+            rexBuilder.makeInputRef(utf16, 0),
+            rexBuilder.makeInputRef(utf16, 1));
+
+    assertThat(mixed.getType().getCharset(), is(StandardCharsets.UTF_16LE));
+    assertThat(mixed.getType().getPrecision(), is(80));
+    assertThat(nationalOnly.getType().getCharset(),
+        is(StandardCharsets.UTF_16LE));
+  }
+
+  /** {@code ||} and CONCAT of default-charset text keep the old type. */
+  @Test void testConcatOfDefaultCharsetIsUnchanged() {
+    final RelDataTypeFactory typeFactory =
+        new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT);
+    final RexBuilder rexBuilder = new RexBuilder(typeFactory);
+    final RelDataType plain = typeFactory.createSqlType(SqlTypeName.VARCHAR, 10);
+
+    for (SqlOperator operator
+        : Arrays.asList(SqlStdOperatorTable.CONCAT,
+            SqlLibraryOperators.CONCAT_FUNCTION_WITH_NULL)) {
+      final RelDataType type =
+          rexBuilder.makeCall(operator, rexBuilder.makeInputRef(plain, 0),
+              rexBuilder.makeInputRef(plain, 1)).getType();
+      assertThat(type.getSqlTypeName(), is(SqlTypeName.VARCHAR));
+      assertThat(type.getPrecision(), is(20));
+      assertThat(type.getCharset(), is(plain.getCharset()));
+      assertThat(type.getCollation(), is(plain.getCollation()));
+    }
   }
 }

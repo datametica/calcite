@@ -36,6 +36,9 @@ import org.apache.calcite.util.Util;
 
 import com.google.common.base.Preconditions;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+import java.nio.charset.Charset;
 import java.util.AbstractList;
 import java.util.Arrays;
 import java.util.List;
@@ -1065,7 +1068,10 @@ public abstract class ReturnTypes {
               SqlTypeUtil.sameNamedType(argType0, argType1));
         }
         SqlCollation pickedCollation = null;
-        if (!containsAnyType
+        // If one charset contains the other, the result has the wider one.
+        final RelDataType widerCharType = widerCharsetType(argType0, argType1);
+        if (widerCharType == null
+            && !containsAnyType
             && !containsNullType
             && SqlTypeUtil.inCharFamily(argType0)) {
           if (!SqlTypeUtil.isCharTypeComparable(
@@ -1106,7 +1112,11 @@ public abstract class ReturnTypes {
         }
 
         ret = typeFactory.createSqlType(typeName, typePrecision);
-        if (null != pickedCollation) {
+        if (widerCharType != null) {
+          ret =
+              typeFactory.createTypeWithCharsetAndCollation(ret,
+                  getCharset(widerCharType), getCollation(widerCharType));
+        } else if (null != pickedCollation) {
           RelDataType pickedType;
           if (getCollation(argType0).equals(pickedCollation)) {
             pickedType = argType0;
@@ -1169,9 +1179,70 @@ public abstract class ReturnTypes {
           typePrecision = (int) amount;
         }
 
-        return opBinding.getTypeFactory()
-            .createSqlType(SqlTypeName.VARCHAR, typePrecision);
+        final RelDataType ret =
+            typeFactory.createSqlType(SqlTypeName.VARCHAR, typePrecision);
+        // Keep a non-default charset that contains the charset of every operand.
+        final RelDataType widest = charTypeContainingAll(operandTypes);
+        if (widest == null || getCharset(widest).equals(ret.getCharset())) {
+          return ret;
+        }
+        return typeFactory.createTypeWithCharsetAndCollation(ret,
+            getCharset(widest), getCollation(widest));
       };
+
+  /**
+   * Returns the character type whose charset contains the charset of the other,
+   * or null if the charsets are equal, one is missing, or neither contains the
+   * other. {@link SqlTypeFactoryImpl#leastRestrictive} also picks the wider
+   * charset, so concatenation agrees with CASE and UNION.
+   */
+  private static @Nullable RelDataType widerCharsetType(RelDataType type0,
+      RelDataType type1) {
+    if (!SqlTypeUtil.inCharFamily(type0) || !SqlTypeUtil.inCharFamily(type1)) {
+      return null;
+    }
+    final Charset charset0 = type0.getCharset();
+    final Charset charset1 = type1.getCharset();
+    if (charset0 == null || charset1 == null || charset0.equals(charset1)) {
+      return null;
+    }
+    if (charset0.contains(charset1)) {
+      return type0;
+    }
+    return charset1.contains(charset0) ? type1 : null;
+  }
+
+  /**
+   * Returns the character type whose charset contains the charset of every
+   * other character type, or null if there is none. Skips types that are not
+   * character types or have no charset.
+   */
+  private static @Nullable RelDataType charTypeContainingAll(
+      List<RelDataType> types) {
+    RelDataType candidate = null;
+    for (RelDataType type : types) {
+      final Charset charset = type.getCharset();
+      if (!SqlTypeUtil.inCharFamily(type) || charset == null) {
+        continue;
+      }
+      if (candidate == null
+          || (charset.contains(getCharset(candidate))
+              && !getCharset(candidate).contains(charset))) {
+        candidate = type;
+      }
+    }
+    if (candidate == null) {
+      return null;
+    }
+    for (RelDataType type : types) {
+      final Charset charset = type.getCharset();
+      if (SqlTypeUtil.inCharFamily(type) && charset != null
+          && !getCharset(candidate).contains(charset)) {
+        return null;
+      }
+    }
+    return candidate;
+  }
 
   /**
    * Type-inference strategy for String concatenation with separator.
