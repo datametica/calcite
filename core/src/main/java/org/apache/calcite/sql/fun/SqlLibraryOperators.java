@@ -4952,6 +4952,73 @@ public abstract class SqlLibraryOperators {
               OperandTypes.family(SqlTypeFamily.GEO)),
           SqlFunctionCategory.SYSTEM);
 
+  /** SQL Server MakeValid(): repairs a spatial value and preserves its data type. */
+  @LibraryOperator(libraries = {MSSQL, SQL_SERVER})
+  public static final SqlFunction MAKE_VALID =
+      new SqlFunction("MAKEVALID", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.ARG0, null,
+          OperandTypes.or(OperandTypes.family(SqlTypeFamily.GEO),
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY)),
+          SqlFunctionCategory.SYSTEM);
+
+  /** SQL Server Point(x, y, srid), retaining the source coordinate system. */
+  @LibraryOperator(libraries = {MSSQL, SQL_SERVER})
+  public static final SqlFunction SQL_SERVER_POINT =
+      new SqlFunction("POINT", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.explicit(RelDataTypeImpl.proto(SqlTypeName.GEOMETRY, true)), null,
+          OperandTypes.family(SqlTypeFamily.NUMERIC, SqlTypeFamily.NUMERIC,
+              SqlTypeFamily.INTEGER), SqlFunctionCategory.SYSTEM);
+
+  /** SQL Server spatial text, retaining the source spatial operand. */
+  @LibraryOperator(libraries = {MSSQL, SQL_SERVER})
+  public static final SqlFunction SQL_SERVER_STASTEXT =
+      new SqlFunction("STASTEXT", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.VARCHAR_NULLABLE, null,
+          OperandTypes.or(OperandTypes.family(SqlTypeFamily.GEO),
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY)), SqlFunctionCategory.SYSTEM);
+
+  /** SQL Server area, in the units of the source spatial type. */
+  @LibraryOperator(libraries = {MSSQL, SQL_SERVER})
+  public static final SqlFunction SQL_SERVER_STAREA =
+      new SqlFunction("STAREA", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DOUBLE_NULLABLE, null,
+          OperandTypes.or(OperandTypes.family(SqlTypeFamily.GEO),
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY)), SqlFunctionCategory.SYSTEM);
+
+  /** SQL Server contains returns a nullable numeric predicate. */
+  @LibraryOperator(libraries = {MSSQL, SQL_SERVER})
+  public static final SqlFunction SQL_SERVER_STCONTAINS =
+      new SqlFunction("STCONTAINS", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.INTEGER_NULLABLE, null,
+          OperandTypes.or(OperandTypes.family(SqlTypeFamily.GEO, SqlTypeFamily.GEO),
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.GEOGRAPHY)),
+          SqlFunctionCategory.SYSTEM);
+
+  /** SQL Server geometry union remains geometry, including for empty groups. */
+  @LibraryOperator(libraries = {MSSQL, SQL_SERVER})
+  public static final SqlAggFunction SQL_SERVER_UNIONAGGREGATE =
+      SqlBasicAggFunction.create("UNIONAGGREGATE", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.explicit(RelDataTypeImpl.proto(SqlTypeName.GEOMETRY, true)),
+          OperandTypes.family(SqlTypeFamily.GEO))
+          .withFunctionType(SqlFunctionCategory.SYSTEM);
+
+  /** ST_AREA(geography [, use_spheroid]): area of a geography in square meters. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction ST_AREA =
+      new SqlFunction("ST_AREA", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.DOUBLE_NULLABLE, null,
+          OperandTypes.or(OperandTypes.family(SqlTypeFamily.GEOGRAPHY),
+              OperandTypes.family(SqlTypeFamily.GEOGRAPHY, SqlTypeFamily.BOOLEAN)),
+          SqlFunctionCategory.SYSTEM);
+
+  /** ST_UNION_AGG(geography): union of the non-null geographies in a group. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlAggFunction ST_UNION_AGG =
+      SqlBasicAggFunction.create("ST_UNION_AGG", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.GEOGRAPHY.andThen(SqlTypeTransforms.FORCE_NULLABLE),
+          OperandTypes.family(SqlTypeFamily.GEOGRAPHY))
+          .withFunctionType(SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {BIG_QUERY, SNOWFLAKE})
   public static final SqlFunction ST_GEOGFROMTEXT =
       new SqlFunction(
