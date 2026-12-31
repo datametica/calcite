@@ -732,6 +732,23 @@ public abstract class SqlLibraryOperators {
           OperandTypes.STRING_STRING,
           SqlFunctionCategory.STRING);
 
+  /** The Teradata "REGEXP_SUBSTR_GPL(text, pattern, position, occurrence, match_arg, group)"
+   * function. It takes the six operands of {@link SqlStdOperatorTable#REGEXP_SUBSTR} and differs
+   * from it in two ways. The sixth operand is the capture group whose text is the result: 0 is the
+   * whole match, and n is group n. An empty result, no match, and a group past the last one give
+   * NULL. The result type is the type of the text, made nullable. Its kind is OTHER_FUNCTION, so a
+   * dialect without its own form prints the call as the source wrote it. */
+  @LibraryOperator(libraries = {TERADATA})
+  public static final SqlFunction REGEXP_SUBSTR_GPL =
+      new SqlFunction("REGEXP_SUBSTR_GPL",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.ARG0_FORCE_NULLABLE,
+          null,
+          OperandTypes.family(SqlTypeFamily.STRING, SqlTypeFamily.STRING,
+              SqlTypeFamily.INTEGER, SqlTypeFamily.INTEGER,
+              SqlTypeFamily.STRING, SqlTypeFamily.INTEGER),
+          SqlFunctionCategory.STRING);
+
   @LibraryOperator(libraries = {TERADATA})
   public static final SqlBasicFunction NORMALIZE =
       SqlBasicFunction.create("NORMALIZE", ReturnTypes.CURSOR,
