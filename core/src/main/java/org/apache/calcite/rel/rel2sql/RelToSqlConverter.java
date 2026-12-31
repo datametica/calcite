@@ -734,7 +734,7 @@ public class RelToSqlConverter extends SqlImplementor
       final Builder builder = x.builder(e);
       Set<String> resultAliasKeySet = x.aliases.keySet();
       String builderAliasKeySet = builder.select.getFrom() != null
-          ?  SqlValidatorUtil.alias(builder.select.getFrom()) : null;
+          ? fromAlias(builder.select.getFrom()) : null;
       if (!resultAliasKeySet.contains(builderAliasKeySet)) {
         x = x.resetAlias();
       }
