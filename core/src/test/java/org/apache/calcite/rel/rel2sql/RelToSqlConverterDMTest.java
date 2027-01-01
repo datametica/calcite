@@ -14257,6 +14257,27 @@ class RelToSqlConverterDMTest {
     assertThat(toSql(root, DatabaseProduct.MSSQL.getDialect()), isLinux(expectedMsSqlQuery));
   }
 
+  @Test public void testOracleYmIntervalSameDay() {
+    final RelBuilder builder = relBuilder().scan("EMP");
+    final RexNode hireDate = builder.field("HIREDATE");
+    final RexNode interval =
+        builder.getRexBuilder().makeIntervalLiteral(new BigDecimal(18),
+            new SqlIntervalQualifier(MONTH, null, SqlParserPos.ZERO));
+    final RexNode sum = builder.call(PLUS, hireDate, interval);
+    final RexNode sameDay =
+        builder.call(SqlLibraryOperators.ORACLE_YM_INTERVAL_SAME_DAY, hireDate, sum);
+    assertThat(sameDay.getType(), is(sum.getType()));
+
+    final RelNode root = builder
+        .project(builder.alias(sameDay, "same_day"), builder.alias(sum, "plain_sum"))
+        .build();
+
+    final String expectedBigQuery = "SELECT DATE_ADD(HIREDATE, INTERVAL 18 MONTH) AS same_day, "
+        + "DATE_ADD(HIREDATE, INTERVAL 18 MONTH) AS plain_sum\n"
+        + "FROM scott.EMP";
+    assertThat(toSql(root, DatabaseProduct.BIG_QUERY.getDialect()), isLinux(expectedBigQuery));
+  }
+
   @Test public void testEnDashSpecialChar() {
     RelBuilder relBuilder = relBuilder().scan("EMP");
     final RexNode endashLiteral = relBuilder.literal("–");
