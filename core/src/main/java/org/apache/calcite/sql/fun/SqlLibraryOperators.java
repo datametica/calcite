@@ -4700,6 +4700,34 @@ public abstract class SqlLibraryOperators {
           .withFunctionType(SqlFunctionCategory.NUMERIC);
 
   /**
+   * Source-faithful operator for an Oracle DATE or TIMESTAMP plus or minus a
+   * YEAR TO MONTH interval.
+   *
+   * <p>Oracle keeps the day of the month. When that day does not exist in the
+   * result month, Oracle raises ORA-01839. So 1995-12-31 plus 18 months fails,
+   * and 1995-11-30 plus 18 months is 1997-05-30.
+   *
+   * <p>Operands: (datetime, sum). The sum is the plus or minus call. The
+   * operator returns the type of the sum.
+   *
+   * <p>The default print is the plain sum. A target shuttle adds the day
+   * check, because a target such as BigQuery moves such a day to the month end.
+   */
+  @LibraryOperator(libraries = {ORACLE})
+  public static final SqlFunction ORACLE_YM_INTERVAL_SAME_DAY =
+      new SqlFunction("ORACLE_YM_INTERVAL_SAME_DAY",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.ARG1,
+          null,
+          OperandTypes.ANY_ANY,
+          SqlFunctionCategory.TIMEDATE) {
+        @Override public void unparse(SqlWriter writer, SqlCall call,
+            int leftPrec, int rightPrec) {
+          call.operand(1).unparse(writer, leftPrec, rightPrec);
+        }
+      };
+
+  /**
    * Creates a new instance of {@link SqlFunction} representing the "SF_FLOOR" Snowflake function.
    * This function overrides the default unparse method to print "FLOOR" instead of "SF_FLOOR".
    */
