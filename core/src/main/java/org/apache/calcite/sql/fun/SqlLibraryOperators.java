@@ -4553,6 +4553,13 @@ public abstract class SqlLibraryOperators {
               SqlFunctionCategory.SYSTEM)
           .withFunctionType(SqlFunctionCategory.SYSTEM).withSyntax(SqlSyntax.FUNCTION_ID);
 
+  /** SQL Server SQL_VARIANT_PROPERTY, represented as nullable text for translation. */
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction SQL_VARIANT_PROPERTY =
+      new SqlFunction("SQL_VARIANT_PROPERTY", SqlKind.OTHER_FUNCTION,
+          ReturnTypes.VARCHAR_2000_NULLABLE, null,
+          OperandTypes.ANY_ANY, SqlFunctionCategory.SYSTEM);
+
   @LibraryOperator(libraries = {MSSQL})
   public static final SqlFunction OBJECT_ID =
       new SqlFunction(

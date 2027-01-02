@@ -4910,6 +4910,16 @@ public class SqlOperatorTest {
         SqlLibrary.SPARK), consumer);
   }
 
+  @Test void testSqlVariantPropertyFunc() {
+    final SqlOperatorFixture f = fixture().setFor(SqlLibraryOperators.SQL_VARIANT_PROPERTY)
+        .withLibrary(SqlLibrary.MSSQL);
+    f.checkType("sql_variant_property(100, 'BaseType')", "VARCHAR(2000) NOT NULL");
+    f.checkType("sql_variant_property(cast(null as integer), 'BaseType')", "VARCHAR(2000)");
+    f.checkFails("^sql_variant_property(100)^",
+        "Invalid number of arguments to function 'SQL_VARIANT_PROPERTY'. Was expecting 2 arguments",
+        false);
+  }
+
   @Test void testMssqlContainsFunc() {
     final SqlOperatorFixture f = fixture().setFor(SqlLibraryOperators.MSSQL_CONTAINS)
         .withLibrary(SqlLibrary.MSSQL);
