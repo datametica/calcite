@@ -876,6 +876,16 @@ public class SqlDialect {
     return false;
   }
 
+  /**
+   * Returns whether this dialect accepts a PIVOT with several FOR columns,
+   * {@code PIVOT (agg FOR (a, b) IN ((1, 2) AS x))}. A dialect that does not
+   * gets one concatenated key column, {@code CONCAT(a, '|', b)}, and joined
+   * IN values, {@code '1|2' AS x}.
+   */
+  public boolean supportsMultiColumnPivot() {
+    return false;
+  }
+
   public boolean hasImplicitTypeCoercionInUnpivot() {
     return true;
   }
