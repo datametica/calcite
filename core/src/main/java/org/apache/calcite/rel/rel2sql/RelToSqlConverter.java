@@ -1065,6 +1065,29 @@ public class RelToSqlConverter extends SqlImplementor
     return builder.result();
   }
 
+  private static boolean isRenamedPivotSelect(SqlNode pivotSelect) {
+    SqlNodeList selectList = ((SqlSelect) pivotSelect).getSelectList();
+    return selectList != null && !selectList.isEmpty();
+  }
+
+  /** A PIVOT whose select list renames the pivot columns has fewer columns than
+   * the Aggregate: the columns the PIVOT consumes are gone. So it is read as a
+   * sub-query, by column name, not by position in its select list. */
+  private Result renamedPivotResult(Aggregate e, SqlNode pivotSelect) {
+    String alias = SqlValidatorUtil.uniquify("t", aliasSet, SqlValidatorUtil.EXPR_SUGGESTER);
+    SqlNode subQuery =
+        SqlStdOperatorTable.AS.createCall(POS, pivotSelect, new SqlIdentifier(alias, POS));
+    return result(subQuery, ImmutableList.of(Clause.FROM), alias, e.getRowType(),
+        ImmutableMap.of(alias, e.getRowType()));
+  }
+
+  /** Whether a rel is the Aggregate of a PIVOT. A filter over it reads the
+   * PIVOT columns, so it is a WHERE over the PIVOT, not a HAVING. */
+  private static boolean isPivotAggregate(RelNode rel) {
+    PivotRelTrait pivotRelTrait = rel.getTraitSet().getTrait(PivotRelTraitDef.instance);
+    return pivotRelTrait != null && pivotRelTrait.isPivotRel();
+  }
+
   /**
    * Visits an Aggregate; called by {@link #dispatch} via reflection.
    */
@@ -1088,7 +1111,9 @@ public class RelToSqlConverter extends SqlImplementor
 
       PivotRelToSqlUtil pivotUtil = new PivotRelToSqlUtil(POS);
       SqlNode pivotSelect = pivotUtil.buildSqlPivotNode(e, builder, selectList, aggregateInClauseFieldList);
-      Result pivotResult = result(pivotSelect, ImmutableList.of(Clause.SELECT), e, null);
+      Result pivotResult = isRenamedPivotSelect(pivotSelect)
+          ? renamedPivotResult(e, pivotSelect)
+          : result(pivotSelect, ImmutableList.of(Clause.SELECT), e, null);
       if (CTERelToSqlUtil.isCTEScopeOrDefinitionTrait(e.getTraitSet())) {
         pivotResult = updateCTEResult(e, pivotResult);
       }
@@ -1144,10 +1169,13 @@ public class RelToSqlConverter extends SqlImplementor
         asNestedCall = ((SqlBasicCall) asNestedCall).getOperandList().get(0);
       }
       String nestedCallString = asNestedCall.toString().replaceAll("'", "").toLowerCase();
+      String inAlias =
+          ((SqlBasicCall) nestedCall).getOperandList().get(1).toString().replaceAll("'", "");
       for (String aggName : aggNames) {
-        if (aggName.replaceAll("'", "").startsWith(nestedCallString)
-            || ((SqlBasicCall) nestedCall).getOperandList().get(1).toString().replaceAll("'", "")
-            .equals(aggName.replaceAll("'", ""))) {
+        String unquotedAggName = aggName.replaceAll("'", "");
+        if (unquotedAggName.startsWith(nestedCallString)
+            || inAlias.equalsIgnoreCase(unquotedAggName)
+            || unquotedAggName.regionMatches(true, 0, inAlias + "_", 0, inAlias.length() + 1)) {
           aggregateInClauseFieldList.add(nestedCall);
           return false;
         }
