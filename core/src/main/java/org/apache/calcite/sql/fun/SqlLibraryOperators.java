@@ -28,6 +28,7 @@ import org.apache.calcite.sql.SqlCallBinding;
 import org.apache.calcite.sql.SqlFunction;
 import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlOperatorBinding;
@@ -4650,6 +4651,35 @@ public abstract class SqlLibraryOperators {
           null,
           OperandTypes.or(OperandTypes.NILADIC, OperandTypes.STRING),
           SqlFunctionCategory.SYSTEM);
+
+  /** The SQL Server "$PARTITION.partition_function(value)" function, the number of the partition
+   * that holds the value. Operands: value, partition function name, range type (LEFT or RIGHT) and
+   * the array of boundary values in ascending order. A NULL value is in partition 1. */
+  @LibraryOperator(libraries = {MSSQL})
+  public static final SqlFunction MSSQL_PARTITION =
+      new SqlFunction("$PARTITION",
+          SqlKind.OTHER_FUNCTION,
+          ReturnTypes.INTEGER,
+          null,
+          OperandTypes.family(SqlTypeFamily.ANY, SqlTypeFamily.CHARACTER,
+              SqlTypeFamily.CHARACTER, SqlTypeFamily.ARRAY),
+          SqlFunctionCategory.SYSTEM) {
+        @Override public void unparse(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
+          writer.print("$PARTITION."
+              + ((SqlLiteral) call.operand(1)).getValueAs(String.class));
+          final SqlWriter.Frame frame = writer.startList("(", ")");
+          call.operand(0).unparse(writer, 0, 0);
+          writer.endList(frame);
+        }
+      };
+
+  /** The "RANGE_BUCKET(point, boundaries)" function, the number of boundaries that are less than
+   * or equal to the point. */
+  @LibraryOperator(libraries = {BIG_QUERY})
+  public static final SqlFunction RANGE_BUCKET =
+      SqlBasicFunction.create("RANGE_BUCKET", ReturnTypes.INTEGER_NULLABLE,
+          OperandTypes.family(SqlTypeFamily.ANY, SqlTypeFamily.ARRAY),
+          SqlFunctionCategory.NUMERIC);
 
   @LibraryOperator(libraries = {SPARK})
   public static final SqlFunction CEILING =
